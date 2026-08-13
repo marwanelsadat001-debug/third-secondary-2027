@@ -1,0 +1,4 @@
+User-agent: *
+Allow: /
+
+Sitemap: https://marwanelsadat001-debug.github.io/third-secondary-2027/sitemap.xml
