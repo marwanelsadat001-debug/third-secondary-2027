@@ -1944,12 +1944,14 @@
       const next = document.getElementById('practice-next'); next.disabled = false; next.classList.remove('opacity-40');
     }
 
-    // المصدر الموحد: كل الحسابات المسجلة، مع حالة اتصال مستقلة لكل حساب.
+    // المصدر الموحد: كل الحسابات المسجلة، مع استخدام Firebase UID الحقيقي للحساب الحالي.
+    function getCurrentStudentUid() {
+      return String((typeof window.esalGetFirebaseUid === 'function' && window.esalGetFirebaseUid()) || state.user?.uid || state.user?.id || 'me');
+    }
     function getAllRegisteredStudents() {
       const byId = new Map();
-      // أضف الحساب الحالي صراحةً إلى المصدر الموحد؛ لا تعتمد على وجوده ضمن قائمة الطلاب البعيدين.
       if (state.user && state.user.name) {
-        const myId = String(state.user.uid || state.user.id || 'me');
+        const myId = getCurrentStudentUid();
         byId.set(myId, {
           id: myId, uid: myId, name: state.user.name,
           track: state.user.track || 'علمي علوم',
@@ -1964,7 +1966,7 @@
       [...ONLINE_STUDENTS, ...REMOTE_ONLINE_STUDENTS].forEach((u, idx) => {
         if (!u || !u.name) return;
         const id = String(u.uid || u.id || ('student_' + idx));
-        if (state.user && id === String(state.user.uid || state.user.id || 'me')) return;
+        if (state.user && id === getCurrentStudentUid()) return;
         byId.set(id, {
           ...u, id, uid: id, name: u.name, track: u.track || 'علمي علوم',
           avatar: u.avatar || AVATAR_PRESETS[0],
@@ -1977,8 +1979,9 @@
       return [...byId.values()];
     }
 
+    // لا تعرض الحساب الحالي كمنافس أو جهة مراسلة لنفسه.
     function getConnectedStudents() {
-      return getAllRegisteredStudents().filter(u => u.isOnline);
+      return getAllRegisteredStudents().filter(u => u.isOnline && !u.isMe);
     }
 
     function isStudentOnline(identifier, name) {
@@ -2510,8 +2513,8 @@
       const contactsBox = document.getElementById('dm-contacts-list');
       const body = document.getElementById('dm-chat-body');
       const form = document.getElementById('dm-send-form');
-      const connectedStudents = getConnectedStudents();
-      if (!connectedStudents.length) {
+      const messageContacts = getAllRegisteredStudents().filter(u => !u.isMe);
+      if (!messageContacts.length) {
         contactsBox.innerHTML = `<div class="text-center text-xs text-slate-400 py-8">لا يوجد طلاب متصلون حالياً</div>`;
         document.getElementById('dm-chat-header').innerHTML = `<span class="text-sm font-bold text-slate-500">لا توجد محادثات نشطة حالياً</span>`;
         body.innerHTML = `<div class="text-center text-xs text-slate-400 py-10">ستظهر المحادثات هنا بمجرد اتصال طلاب آخرين</div>`;
@@ -2519,17 +2522,17 @@
         return;
       }
       if (form) form.classList.remove('opacity-50', 'pointer-events-none');
-      contactsBox.innerHTML = connectedStudents.map(u => `
+      contactsBox.innerHTML = messageContacts.map(u => `
         <button type="button" onclick="activeDMContactId='${u.id}'; renderMessages();" class="w-full flex items-center gap-2.5 p-2.5 rounded-2xl text-right transition ${activeDMContactId === u.id ? 'bg-indigo-50 dark:bg-indigo-950/50 border border-indigo-300 dark:border-indigo-700' : 'hover:bg-slate-100 dark:hover:bg-slate-800'}">
           <img data-student-avatar src="${escapeHtml(safeStudentAvatar(u.avatar))}" alt="صورة ${escapeHtml(u.name)}" class="w-9 h-9 rounded-xl object-cover" />
           <div class="min-w-0">
             <div class="font-bold text-sm truncate">${renderStudentName(u.name, u.id)}</div>
-            <div class="text-[10px] text-emerald-600 font-bold">${escapeHtml(u.status)}</div>
+            <div class="text-[10px] ${u.isOnline ? 'text-emerald-600' : 'text-slate-400'} font-bold">${escapeHtml(u.status)}</div>
           </div>
         </button>
       `).join('');
 
-      const contact = connectedStudents.find(u => u.id === activeDMContactId) || connectedStudents[0];
+      const contact = messageContacts.find(u => u.id === activeDMContactId) || messageContacts[0];
       activeDMContactId = contact.id;
       document.getElementById('dm-chat-header').innerHTML = `
         <img data-student-avatar src="${escapeHtml(safeStudentAvatar(contact.avatar))}" alt="صورة ${escapeHtml(contact.name)}" class="w-9 h-9 rounded-xl object-cover" />
@@ -2825,28 +2828,13 @@
 
     function getAllOnlineStudents() {
       const list = [];
-      if (state.user && state.user.name) {
-        list.push({
-          id: 'me',
-          uid: state.user.uid || state.user.id || 'me',
-          name: state.user.name,
-          track: state.user.track || 'علمي علوم',
-          avatar: state.user.avatar || AVATAR_PRESETS[0],
-          shortCode: ensureUserShortCode(),
-          status: 'متصل الآن', isOnline: true,
-          verification: state.user.verification || null,
-          points: state.stats.points || 0,
-          answered: state.stats.answered || 0,
-          isMe: true,
-        });
-      }
       getAllRegisteredStudents().forEach((u, idx) => {
         list.push({
-          id: u.id, uid: u.id, name: u.name, track: u.track,
+          id: u.id, uid: u.uid || u.id, name: u.name, track: u.track,
           avatar: u.avatar, verification: u.verification || null,
           shortCode: u.shortCode || String(2000 + idx),
           status: u.isOnline ? 'متصل الآن' : 'غير متصل', isOnline: !!u.isOnline,
-          points: u.points || 0, answered: u.answered || 0, isMe: false,
+          points: u.points || 0, answered: u.answered || 0, isMe: !!u.isMe,
         });
       });
       return list;
@@ -3210,8 +3198,14 @@
         snapshot.forEach(item => rows.push({ id: item.id, ...item.data() }));
         if (typeof window.esalReceiveDirectMessages === 'function') window.esalReceiveDirectMessages(rows, uid);
       }, error => {
-        console.error('Direct messages listener failed:', error);
-        if (typeof window.showToast === 'function') window.showToast('تعذر تحميل الرسائل الخاصة. راجع قواعد Firestore.', 'error');
+        console.error('Direct messages listener failed:', { code: error?.code || 'unknown', message: error?.message || String(error), error });
+        const code = String(error?.code || 'unknown');
+        const detail = code === 'permission-denied'
+          ? 'رفضت قواعد Firestore قراءة directMessages (permission-denied).'
+          : code === 'failed-precondition'
+            ? 'Firestore يحتاج إعداداً إضافياً للاستعلام (failed-precondition).'
+            : `خطأ تحميل الرسائل: ${code} — ${error?.message || 'تفاصيل غير متاحة'}`;
+        if (typeof window.showToast === 'function') window.showToast(detail, 'error');
       });
     }
 
@@ -3326,6 +3320,7 @@
       }
     }
 
+    window.esalGetFirebaseUid = () => currentUid;
     window.esalRefreshPresence = () => { stopping = false; publishPresence(); };
     window.esalStopPresence = () => { stopPresence(); };
     window.esalGetPresenceProfile = window.esalGetPresenceProfile || (() => null);
