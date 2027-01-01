@@ -1947,11 +1947,26 @@
     // المصدر الموحد: كل الحسابات المسجلة، مع حالة اتصال مستقلة لكل حساب.
     function getAllRegisteredStudents() {
       const byId = new Map();
+      // أضف الحساب الحالي صراحةً إلى المصدر الموحد؛ لا تعتمد على وجوده ضمن قائمة الطلاب البعيدين.
+      if (state.user && state.user.name) {
+        const myId = String(state.user.uid || state.user.id || 'me');
+        byId.set(myId, {
+          id: myId, uid: myId, name: state.user.name,
+          track: state.user.track || 'علمي علوم',
+          avatar: state.user.avatar || AVATAR_PRESETS[0],
+          verification: state.user.verification || null,
+          shortCode: ensureUserShortCode(),
+          status: 'متصل الآن', isOnline: true, isMe: true,
+          points: Number(state.stats?.points || 0),
+          answered: Number(state.stats?.answered || 0)
+        });
+      }
       [...ONLINE_STUDENTS, ...REMOTE_ONLINE_STUDENTS].forEach((u, idx) => {
         if (!u || !u.name) return;
-        const id = String(u.id || ('student_' + idx));
+        const id = String(u.uid || u.id || ('student_' + idx));
+        if (state.user && id === String(state.user.uid || state.user.id || 'me')) return;
         byId.set(id, {
-          ...u, id, name: u.name, track: u.track || 'علمي علوم',
+          ...u, id, uid: id, name: u.name, track: u.track || 'علمي علوم',
           avatar: u.avatar || AVATAR_PRESETS[0],
           status: u.isOnline ? 'متصل الآن' : 'غير متصل',
           isOnline: !!u.isOnline,
