@@ -202,6 +202,42 @@
     @media(prefers-reduced-motion: reduce) {
       *, *::before, *::after { animation-duration: .01ms!important; transition-duration: .01ms!important; }
     }
+
+    /* Grouped Bottom Launcher & Ordered Staggered Reveal */
+    #dock-drawer-backdrop {
+      backdrop-filter: blur(8px);
+      -webkit-backdrop-filter: blur(8px);
+      transition: opacity 0.28s var(--ios-ease);
+    }
+
+    @keyframes dockItemCascade {
+      0% {
+        opacity: 0;
+        transform: translateY(18px) scale(0.92);
+      }
+      70% {
+        opacity: 1;
+        transform: translateY(-2px) scale(1.015);
+      }
+      100% {
+        opacity: 1;
+        transform: translateY(0) scale(1);
+      }
+    }
+
+    #dock-menu-panel:not(.hidden) .dock-ordered-item {
+      opacity: 0;
+      animation: dockItemCascade 0.38s var(--ios-spring) forwards;
+      animation-delay: calc(var(--item-index, 0) * 48ms);
+    }
+
+    #dock-launcher-icon {
+      transition: transform 0.35s var(--ios-bounce);
+    }
+
+    #dock-launcher-btn[aria-expanded="true"] #dock-launcher-icon {
+      transform: rotate(180deg) scale(1.08);
+    }
   </style>
 </head>
 <body class="min-h-screen bg-slate-50 text-slate-900 dark:bg-slate-950 dark:text-slate-100 transition-colors duration-200 selection:bg-indigo-600 selection:text-white">
@@ -1169,18 +1205,66 @@
     </div>
   </div>
 
-  <!-- الشريط السفلي -->
-  <nav id="bottom-dock" class="hidden fixed bottom-2 left-2 right-2 z-50 max-w-3xl mx-auto rounded-2xl border border-white/60 dark:border-slate-700 bg-white/90 dark:bg-slate-900/90 backdrop-blur-xl shadow-2xl grid grid-cols-9 gap-1 p-1.5 overflow-x-auto no-scrollbar" aria-label="التنقل الرئيسي">
-    <button type="button" data-dock="home" onclick="navigateTo('home')" class="dock-item flex flex-col items-center justify-center gap-0.5 rounded-xl py-2 text-indigo-600 dark:text-indigo-400 hover:bg-indigo-50 dark:hover:bg-indigo-950/40"><i data-lucide="house" class="w-4 h-4"></i><span class="text-[10px] font-extrabold">الرئيسية</span></button>
-    <button type="button" data-dock="forum" onclick="navigateTo('forum')" class="dock-item flex flex-col items-center justify-center gap-0.5 rounded-xl py-2 text-emerald-600 dark:text-emerald-400 hover:bg-emerald-50 dark:hover:bg-emerald-950/40"><i data-lucide="messages-square" class="w-4 h-4"></i><span class="text-[10px] font-extrabold">المنتدى</span></button>
-    <button type="button" data-dock="online" onclick="navigateTo('online')" class="dock-item flex flex-col items-center justify-center gap-0.5 rounded-xl py-2 text-sky-600 dark:text-sky-400 hover:bg-sky-50 dark:hover:bg-sky-950/40"><i data-lucide="users" class="w-4 h-4"></i><span class="text-[10px] font-extrabold">المتصلين</span></button>
-    <button type="button" data-dock="camp" onclick="navigateTo('camp')" class="dock-item flex flex-col items-center justify-center gap-0.5 rounded-xl py-2 text-orange-600 dark:text-orange-400 hover:bg-orange-50 dark:hover:bg-orange-950/40"><i data-lucide="tent" class="w-4 h-4"></i><span class="text-[10px] font-extrabold">المعسكر</span></button>
-    <button type="button" data-dock="challenge" onclick="navigateTo('challenge')" class="dock-item flex flex-col items-center justify-center gap-0.5 rounded-xl py-2 text-violet-600 dark:text-violet-400 hover:bg-violet-50 dark:hover:bg-violet-950/40"><i data-lucide="swords" class="w-4 h-4"></i><span class="text-[10px] font-extrabold">تحدي</span></button>
-    <button type="button" data-dock="leaderboard" onclick="navigateTo('leaderboard')" class="dock-item flex flex-col items-center justify-center gap-0.5 rounded-xl py-2 text-amber-500 dark:text-amber-400 hover:bg-amber-50 dark:hover:bg-amber-950/40"><i data-lucide="trophy" class="w-4 h-4"></i><span class="text-[10px] font-extrabold">الأوائل</span></button>
-    <button type="button" data-dock="profile" onclick="navigateTo('profile')" class="dock-item flex flex-col items-center justify-center gap-0.5 rounded-xl py-2 text-fuchsia-600 dark:text-fuchsia-400 hover:bg-fuchsia-50 dark:hover:bg-fuchsia-950/40"><i data-lucide="user-round" class="w-4 h-4"></i><span class="text-[10px] font-extrabold">ملفي</span></button>
-    <button type="button" data-dock="support" onclick="navigateTo('support')" class="dock-item flex flex-col items-center justify-center gap-0.5 rounded-xl py-2 text-rose-600 dark:text-rose-400 hover:bg-rose-50 dark:hover:bg-rose-950/40"><i data-lucide="heart-handshake" class="w-4 h-4"></i><span class="text-[10px] font-extrabold">الدعم</span></button>
-    <button type="button" data-dock="codes" onclick="navigateTo('codes')" class="dock-item flex flex-col items-center justify-center gap-0.5 rounded-xl py-2 text-cyan-600 dark:text-cyan-400 hover:bg-cyan-50 dark:hover:bg-cyan-950/40"><i data-lucide="shield-check" class="w-4 h-4"></i><span class="text-[10px] font-extrabold">الأكواد</span></button>
-</nav>
+  <!-- زر التنقل المجمع والقائمة المرتبة بالأنيميشن -->
+  <div id="dock-drawer-backdrop" onclick="toggleDockMenu(false)" class="hidden fixed inset-0 z-40 bg-slate-950/35"></div>
+
+  <nav id="bottom-dock" class="hidden fixed bottom-3 left-3 right-3 sm:left-auto sm:right-6 z-50 flex flex-col items-center sm:items-end pointer-events-none" aria-label="التنقل الرئيسي">
+    <!-- القائمة المرتبة المنبثقة -->
+    <div id="dock-menu-panel" class="hidden pointer-events-auto mb-2.5 w-full max-w-[320px] rounded-3xl border border-white/80 dark:border-slate-700/80 bg-white/95 dark:bg-slate-900/95 backdrop-blur-2xl shadow-2xl p-3">
+      <div class="flex items-center justify-between px-2.5 pb-2 mb-1.5 border-b border-slate-200/70 dark:border-slate-800">
+        <span class="text-xs font-extrabold text-slate-700 dark:text-slate-200">أقسام المنصة</span>
+        <button type="button" onclick="toggleDockMenu(false)" aria-label="إغلاق القائمة" class="w-7 h-7 rounded-xl flex items-center justify-center text-slate-500 hover:bg-slate-100 dark:hover:bg-slate-800">
+          <i data-lucide="x" class="w-4 h-4"></i>
+        </button>
+      </div>
+      <div id="dock-ordered-list" class="flex flex-col gap-1.5 max-h-[64vh] overflow-y-auto no-scrollbar divide-y divide-slate-100/80 dark:divide-slate-800/70">
+        <button type="button" data-dock="home" style="--item-index: 0" onclick="navigateTo('home'); toggleDockMenu(false);" class="dock-item dock-ordered-item w-full flex items-center gap-3 px-3.5 py-2.5 rounded-2xl text-indigo-600 dark:text-indigo-400 hover:bg-indigo-50/90 dark:hover:bg-indigo-950/40">
+          <span class="w-8 h-8 rounded-xl bg-indigo-100/80 dark:bg-indigo-950/70 flex items-center justify-center shrink-0"><i data-lucide="house" class="w-4 h-4"></i></span>
+          <span class="text-xs font-extrabold">الرئيسية</span>
+        </button>
+        <button type="button" data-dock="forum" style="--item-index: 1" onclick="navigateTo('forum'); toggleDockMenu(false);" class="dock-item dock-ordered-item w-full flex items-center gap-3 px-3.5 py-2.5 rounded-2xl text-emerald-600 dark:text-emerald-400 hover:bg-emerald-50/90 dark:hover:bg-emerald-950/40">
+          <span class="w-8 h-8 rounded-xl bg-emerald-100/80 dark:bg-emerald-950/70 flex items-center justify-center shrink-0"><i data-lucide="messages-square" class="w-4 h-4"></i></span>
+          <span class="text-xs font-extrabold">المنتدى</span>
+        </button>
+        <button type="button" data-dock="online" style="--item-index: 2" onclick="navigateTo('online'); toggleDockMenu(false);" class="dock-item dock-ordered-item w-full flex items-center gap-3 px-3.5 py-2.5 rounded-2xl text-sky-600 dark:text-sky-400 hover:bg-sky-50/90 dark:hover:bg-sky-950/40">
+          <span class="w-8 h-8 rounded-xl bg-sky-100/80 dark:bg-sky-950/70 flex items-center justify-center shrink-0"><i data-lucide="users" class="w-4 h-4"></i></span>
+          <span class="text-xs font-extrabold">المتصلين</span>
+        </button>
+        <button type="button" data-dock="camp" style="--item-index: 3" onclick="navigateTo('camp'); toggleDockMenu(false);" class="dock-item dock-ordered-item w-full flex items-center gap-3 px-3.5 py-2.5 rounded-2xl text-orange-600 dark:text-orange-400 hover:bg-orange-50/90 dark:hover:bg-orange-950/40">
+          <span class="w-8 h-8 rounded-xl bg-orange-100/80 dark:bg-orange-950/70 flex items-center justify-center shrink-0"><i data-lucide="tent" class="w-4 h-4"></i></span>
+          <span class="text-xs font-extrabold">المعسكر</span>
+        </button>
+        <button type="button" data-dock="challenge" style="--item-index: 4" onclick="navigateTo('challenge'); toggleDockMenu(false);" class="dock-item dock-ordered-item w-full flex items-center gap-3 px-3.5 py-2.5 rounded-2xl text-violet-600 dark:text-violet-400 hover:bg-violet-50/90 dark:hover:bg-violet-950/40">
+          <span class="w-8 h-8 rounded-xl bg-violet-100/80 dark:bg-violet-950/70 flex items-center justify-center shrink-0"><i data-lucide="swords" class="w-4 h-4"></i></span>
+          <span class="text-xs font-extrabold">تحدي</span>
+        </button>
+        <button type="button" data-dock="leaderboard" style="--item-index: 5" onclick="navigateTo('leaderboard'); toggleDockMenu(false);" class="dock-item dock-ordered-item w-full flex items-center gap-3 px-3.5 py-2.5 rounded-2xl text-amber-500 dark:text-amber-400 hover:bg-amber-50/90 dark:hover:bg-amber-950/40">
+          <span class="w-8 h-8 rounded-xl bg-amber-100/80 dark:bg-amber-950/70 flex items-center justify-center shrink-0"><i data-lucide="trophy" class="w-4 h-4"></i></span>
+          <span class="text-xs font-extrabold">الأوائل</span>
+        </button>
+        <button type="button" data-dock="profile" style="--item-index: 6" onclick="navigateTo('profile'); toggleDockMenu(false);" class="dock-item dock-ordered-item w-full flex items-center gap-3 px-3.5 py-2.5 rounded-2xl text-fuchsia-600 dark:text-fuchsia-400 hover:bg-fuchsia-50/90 dark:hover:bg-fuchsia-950/40">
+          <span class="w-8 h-8 rounded-xl bg-fuchsia-100/80 dark:bg-fuchsia-950/70 flex items-center justify-center shrink-0"><i data-lucide="user-round" class="w-4 h-4"></i></span>
+          <span class="text-xs font-extrabold">ملفي</span>
+        </button>
+        <button type="button" data-dock="support" style="--item-index: 7" onclick="navigateTo('support'); toggleDockMenu(false);" class="dock-item dock-ordered-item w-full flex items-center gap-3 px-3.5 py-2.5 rounded-2xl text-rose-600 dark:text-rose-400 hover:bg-rose-50/90 dark:hover:bg-rose-950/40">
+          <span class="w-8 h-8 rounded-xl bg-rose-100/80 dark:bg-rose-950/70 flex items-center justify-center shrink-0"><i data-lucide="heart-handshake" class="w-4 h-4"></i></span>
+          <span class="text-xs font-extrabold">الدعم</span>
+        </button>
+        <button type="button" data-dock="codes" style="--item-index: 8" onclick="navigateTo('codes'); toggleDockMenu(false);" class="dock-item dock-ordered-item w-full flex items-center gap-3 px-3.5 py-2.5 rounded-2xl text-cyan-600 dark:text-cyan-400 hover:bg-cyan-50/90 dark:hover:bg-cyan-950/40">
+          <span class="w-8 h-8 rounded-xl bg-cyan-100/80 dark:bg-cyan-950/70 flex items-center justify-center shrink-0"><i data-lucide="shield-check" class="w-4 h-4"></i></span>
+          <span class="text-xs font-extrabold">الأكواد</span>
+        </button>
+      </div>
+    </div>
+
+    <!-- الزر الواحد السفلي المجمع -->
+    <button type="button" id="dock-launcher-btn" aria-expanded="false" onclick="toggleDockMenu()" class="glow-btn pointer-events-auto inline-flex items-center gap-2.5 px-5 py-3 rounded-2xl bg-indigo-600 hover:bg-indigo-700 text-white font-extrabold text-sm shadow-2xl">
+      <span id="dock-launcher-icon" class="inline-flex items-center justify-center">
+        <i data-lucide="layout-grid" class="w-4 h-4"></i>
+      </span>
+      <span id="dock-launcher-label">القائمة</span>
+    </button>
+  </nav>
 
   <script>
     const STORAGE_KEY = 'esal_app_v6';
@@ -2807,6 +2891,41 @@
     if (loginPreview) loginPreview.src = selectedLoginAvatar;
     navigateTo(state.user ? (state.currentView === 'login' ? 'home' : state.currentView) : 'login');
     refreshIcons();
+
+    let isDockMenuOpen = false;
+    function toggleDockMenu(forceState) {
+      const panel = document.getElementById('dock-menu-panel');
+      const backdrop = document.getElementById('dock-drawer-backdrop');
+      const btn = document.getElementById('dock-launcher-btn');
+      const label = document.getElementById('dock-launcher-label');
+      if (!panel || !backdrop || !btn) return;
+
+      isDockMenuOpen = typeof forceState === 'boolean' ? forceState : !isDockMenuOpen;
+      btn.setAttribute('aria-expanded', String(isDockMenuOpen));
+
+      if (isDockMenuOpen) {
+        backdrop.classList.remove('hidden');
+        panel.classList.remove('hidden');
+        // Restart ordered cascade animation cleanly on every open
+        panel.querySelectorAll('.dock-ordered-item').forEach((item) => {
+          item.style.animation = 'none';
+          void item.offsetWidth;
+          item.style.animation = '';
+        });
+        if (label) label.textContent = 'إغلاق';
+        refreshIcons();
+      } else {
+        panel.classList.add('hidden');
+        backdrop.classList.add('hidden');
+        if (label) label.textContent = 'القائمة';
+      }
+    }
+
+    document.addEventListener('keydown', (e) => {
+      if (e.key === 'Escape' && isDockMenuOpen) {
+        toggleDockMenu(false);
+      }
+    });
   </script>
 </body>
 </html>
