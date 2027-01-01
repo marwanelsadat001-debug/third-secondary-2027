@@ -1617,7 +1617,26 @@
       const file = event?.target?.files?.[0];
       if (!file || !file.type.startsWith('image/')) return;
       const reader = new FileReader();
-      reader.onload = () => { if (typeof reader.result === 'string') pickAvatar(reader.result, mode); };
+      reader.onload = () => {
+        if (typeof reader.result !== 'string') return;
+        const image = new Image();
+        image.onload = () => {
+          // Compress uploaded photos so the presence document stays safely below Firestore limits.
+          const maxSide = 480;
+          const scale = Math.min(1, maxSide / Math.max(image.naturalWidth || image.width, image.naturalHeight || image.height));
+          const canvas = document.createElement('canvas');
+          canvas.width = Math.max(1, Math.round((image.naturalWidth || image.width) * scale));
+          canvas.height = Math.max(1, Math.round((image.naturalHeight || image.height) * scale));
+          const ctx = canvas.getContext('2d');
+          if (!ctx) { pickAvatar(reader.result, mode); return; }
+          ctx.drawImage(image, 0, 0, canvas.width, canvas.height);
+          let compressed = canvas.toDataURL('image/jpeg', 0.78);
+          if (compressed.length > 600000) compressed = canvas.toDataURL('image/jpeg', 0.58);
+          pickAvatar(compressed, mode);
+        };
+        image.onerror = () => pickAvatar(AVATAR_PRESETS[0], mode);
+        image.src = reader.result;
+      };
       reader.readAsDataURL(file);
     }
 
@@ -1640,6 +1659,7 @@
       ensureUserShortCode();
       saveState();
       syncChrome();
+      if (typeof window.esalRefreshPresence === 'function') window.esalRefreshPresence();
       renderProfile();
       const fb = document.getElementById('profile-feedback');
       if (fb) { fb.textContent = 'تم حفظ التعديلات بنجاح.'; fb.classList.remove('hidden'); }
@@ -1668,6 +1688,7 @@
       }
       state.user.verification = { code, role: match.role, label: match.label };
       saveState();
+      if (typeof window.esalRefreshPresence === 'function') window.esalRefreshPresence();
       addNotification(`تم توثيق حسابك بنجاح بلقب «${match.label}»!`);
       fb.classList.add('bg-emerald-50', 'text-emerald-700');
       fb.textContent = `تم توثيق حسابك بنجاح بلقب (${match.label}).`;
@@ -2807,7 +2828,7 @@
             <div class="flex items-center gap-3.5 min-w-0">
               <img data-student-avatar src="${escapeHtml(safeStudentAvatar(u.avatar))}" alt="صورة ${escapeHtml(u.name)}" class="w-14 h-14 rounded-2xl object-cover border-2 border-indigo-500/40 bg-slate-100 dark:bg-slate-800 shrink-0" />
               <div class="min-w-0">
-                <div class="font-extrabold text-base truncate text-slate-900 dark:text-white">${u.isMe ? renderOwnIdentity(u.name) : escapeHtml(u.name)} ${u.isMe ? '<span class="text-xs font-bold text-indigo-600 dark:text-indigo-400">(أنت)</span>' : ''}</div>
+                <div class="font-extrabold text-base truncate text-slate-900 dark:text-white">${renderStudentName(u.name, u.id)} ${u.isMe ? '<span class="text-xs font-bold text-indigo-600 dark:text-indigo-400">(أنت)</span>' : ''}</div>
               </div>
             </div>
             <span class="shrink-0 inline-flex items-center gap-1 px-2.5 py-1 rounded-full text-[11px] font-extrabold bg-emerald-100 text-emerald-800 dark:bg-emerald-950/60 dark:text-emerald-300">
