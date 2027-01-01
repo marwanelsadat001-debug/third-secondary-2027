@@ -1551,6 +1551,20 @@
       `;
     }
 
+    function safeStudentAvatar(value) {
+      const fallback = AVATAR_PRESETS[0];
+      const raw = String(value || '').trim();
+      // Accept only image data URLs or HTTPS URLs; reject accidental HTML/text values.
+      if (/^data:image\/(png|jpeg|jpg|webp|gif);base64,[A-Za-z0-9+/=]+$/i.test(raw)) return raw;
+      if (/^https:\/\//i.test(raw)) return raw;
+      return fallback;
+    }
+
+    function renderOwnIdentity(nameOverride) {
+      const name = escapeHtml(nameOverride || state.user?.name || 'أنت');
+      return `<span class="inline-flex items-center gap-1.5 min-w-0"><span class="truncate">${name}</span>${renderVerificationBadge(state.user?.verification)}</span>`;
+    }
+
     function renderAvatarPresets(containerId, mode) {
       const container = document.getElementById(containerId);
       if (!container) return;
@@ -1683,10 +1697,10 @@
       if (!state.user) return;
       const code = ensureUserShortCode();
       document.getElementById('header-avatar').src = state.user.avatar || AVATAR_PRESETS[0];
-      document.getElementById('header-user-name').textContent = state.user.name;
+      document.getElementById('header-user-name').innerHTML = renderOwnIdentity(state.user.name);
       const hCode = document.getElementById('header-short-code');
       if (hCode) hCode.textContent = code;
-      document.getElementById('header-badge').innerHTML = renderVerificationBadge(state.user.verification);
+      document.getElementById('header-badge').innerHTML = ''; 
       const unread = state.notifications.filter(n => !n.read).length;
       const nb = document.getElementById('notif-badge');
       if (nb) {
@@ -1702,7 +1716,7 @@
     function renderHome() {
       const user = state.user;
       if (!user) return;
-      document.getElementById('welcome-title').textContent = `أهلاً ${user.name}`;
+      document.getElementById('welcome-title').innerHTML = `أهلاً ${renderOwnIdentity(user.name)}`;
       document.getElementById('welcome-badge').innerHTML = renderVerificationBadge(user.verification);
       document.getElementById('welcome-subtitle').textContent = `الشعبة: ${user.track} — اختر مادة وابدأ حل الأسئلة فوراً`;
       document.getElementById('home-points').textContent = state.stats.points;
@@ -2502,7 +2516,7 @@
       list.innerHTML = connectedStudents.map(u => `
         <div class="flex items-center justify-between gap-3 p-3.5 rounded-2xl border border-slate-200 dark:border-slate-700 bg-slate-50/70 dark:bg-slate-800/50">
           <div class="flex items-center gap-3 min-w-0">
-            <img src="${escapeHtml(u.avatar || AVATAR_PRESETS[0])}" alt="صورة ${escapeHtml(u.name)}" onerror="this.onerror=null;this.src='${AVATAR_PRESETS[0]}'" class="w-11 h-11 rounded-xl object-cover shrink-0" />
+            <img src="${escapeHtml(safeStudentAvatar(u.avatar))}" alt="صورة ${escapeHtml(u.name)}" onerror="this.onerror=null;this.src='${safeStudentAvatar(AVATAR_PRESETS[0])}'" class="w-11 h-11 rounded-xl object-cover shrink-0" />
             <div class="min-w-0">
               <div class="font-extrabold text-sm truncate">${escapeHtml(u.name)}</div>
               <div class="text-[11px] text-slate-500">${escapeHtml(u.track)} • <span class="text-emerald-600 font-bold">${escapeHtml(u.status)}</span></div>
@@ -2529,7 +2543,7 @@
       document.getElementById('arena-playing').classList.add('hidden');
       document.getElementById('arena-finished').classList.add('hidden');
       document.getElementById('arena-room-badge').textContent = `غرفة تحدي ضد ${opp.name}`;
-      document.getElementById('arena-p1-name').textContent = state.user?.name || 'أنت';
+      document.getElementById('arena-p1-name').innerHTML = renderOwnIdentity(state.user?.name || 'أنت');
       document.getElementById('arena-p2-name').textContent = opp.name;
       document.getElementById('arena-p1-score').textContent = '0';
       document.getElementById('arena-p2-score').textContent = '0';
@@ -2768,9 +2782,9 @@
         <div class="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-3xl p-4 space-y-3 shadow-sm">
           <div class="flex items-center justify-between gap-3">
             <div class="flex items-center gap-3.5 min-w-0">
-              <img src="${escapeHtml(u.avatar || AVATAR_PRESETS[0])}" alt="صورة ${escapeHtml(u.name)}" onerror="this.onerror=null;this.src='${AVATAR_PRESETS[0]}'" class="w-14 h-14 rounded-2xl object-cover border-2 border-indigo-500/40 bg-slate-100 dark:bg-slate-800 shrink-0" />
+              <img src="${escapeHtml(safeStudentAvatar(u.avatar))}" alt="صورة ${escapeHtml(u.name)}" onerror="this.onerror=null;this.src='${safeStudentAvatar(AVATAR_PRESETS[0])}'" class="w-14 h-14 rounded-2xl object-cover border-2 border-indigo-500/40 bg-slate-100 dark:bg-slate-800 shrink-0" />
               <div class="min-w-0">
-                <div class="font-extrabold text-base truncate text-slate-900 dark:text-white">${escapeHtml(u.name)} ${u.isMe ? '<span class="text-xs font-bold text-indigo-600 dark:text-indigo-400">(أنت)</span>' : ''}</div>
+                <div class="font-extrabold text-base truncate text-slate-900 dark:text-white">${u.isMe ? renderOwnIdentity(u.name) : escapeHtml(u.name)} ${u.isMe ? '<span class="text-xs font-bold text-indigo-600 dark:text-indigo-400">(أنت)</span>' : ''}</div>
               </div>
             </div>
             <span class="shrink-0 inline-flex items-center gap-1 px-2.5 py-1 rounded-full text-[11px] font-extrabold bg-emerald-100 text-emerald-800 dark:bg-emerald-950/60 dark:text-emerald-300">
@@ -2989,7 +3003,7 @@
   <script type="module">
     import { initializeApp } from 'https://www.gstatic.com/firebasejs/13.5.1/firebase-app.js';
     import { getAuth, signInAnonymously, onAuthStateChanged } from 'https://www.gstatic.com/firebasejs/13.5.1/firebase-auth.js';
-    import { getFirestore, collection, doc, setDoc, deleteDoc, onSnapshot } from 'https://www.gstatic.com/firebasejs/13.5.1/firebase-firestore.js';
+    import { getFirestore, collection, doc, setDoc, deleteDoc, onSnapshot, query, where, updateDoc } from 'https://www.gstatic.com/firebasejs/13.5.1/firebase-firestore.js';
 
     const firebaseConfig = {
       apiKey: 'AIzaSyCWFecqzB5YQTj1TKHld0EBdFZMAkxhvxU',
@@ -3009,7 +3023,84 @@
     let currentUid = null;
     let heartbeatTimer = null;
     let unsubscribePresence = null;
+    let unsubscribeIncomingChallenges = null;
+    let unsubscribeActiveChallenge = null;
+    let activeChallengeRef = null;
     let stopping = false;
+
+    function showChallengeMessage(title, message) {
+      const feedback = document.getElementById('challenge-feedback');
+      if (feedback) {
+        feedback.textContent = `${title}: ${message}`;
+        feedback.classList.remove('hidden');
+      }
+      if (typeof window.showToast === 'function') window.showToast(`${title}: ${message}`);
+    }
+
+    function watchChallenge(ref, role) {
+      if (unsubscribeActiveChallenge) unsubscribeActiveChallenge();
+      activeChallengeRef = ref;
+      unsubscribeActiveChallenge = onSnapshot(ref, snap => {
+        if (!snap.exists()) return;
+        const data = snap.data();
+        if (data.status === 'ready') {
+          const title = role === 'sender' ? 'تم قبول التحدي' : 'قبلت التحدي';
+          showChallengeMessage(title, 'تم تأكيد قبول الطرف الآخر. مزامنة المباراة ستُفعّل في الخطوة التالية؛ لم تبدأ مباراة وهمية.');
+          const sub = document.getElementById('arena-waiting-sub');
+          if (sub) sub.textContent = 'تم القبول بنجاح. جارٍ تجهيز نظام المباراة المتزامنة.';
+        } else if (data.status === 'cancelled') {
+          showChallengeMessage('انتهى الطلب', 'تم إلغاء طلب التحدي.');
+        }
+      }, error => {
+        console.error('Challenge room listener failed:', error);
+        showChallengeMessage('تعذر متابعة الطلب', 'تحقق من صلاحيات Firestore والاتصال.');
+      });
+    }
+
+    function startChallengeInbox(uid) {
+      if (unsubscribeIncomingChallenges) unsubscribeIncomingChallenges();
+      const inboxQuery = query(collection(db, 'challenges'), where('joinerUid', '==', uid), where('status', '==', 'waiting'));
+      unsubscribeIncomingChallenges = onSnapshot(inboxQuery, snapshot => {
+        snapshot.docChanges().forEach(change => {
+          if (change.type !== 'added') return;
+          const requestRef = change.doc.ref;
+          const requestData = change.doc.data();
+          const fromName = String(requestData.creatorName || 'طالب آخر');
+          const accept = window.confirm(`وصلك طلب تحدي من ${fromName}. هل تقبل التحدي؟`);
+          if (accept) {
+            updateDoc(requestRef, { status: 'ready', joinedAt: Date.now() }).then(() => {
+              showChallengeMessage('تم قبول الطلب', `قبلت تحدي ${fromName}.`);
+              watchChallenge(requestRef, 'receiver');
+            }).catch(error => {
+              console.error('Challenge accept failed:', error);
+              showChallengeMessage('تعذر قبول الطلب', 'راجع قواعد Firestore.');
+            });
+          }
+        });
+      }, error => {
+        console.error('Challenge inbox listener failed:', error);
+        setConnectionLabel('تعذر استقبال طلبات التحدي — راجع قواعد Firestore');
+      });
+    }
+
+    window.esalChallengeApi = {
+      send: async opponent => {
+        if (!currentUid) throw new Error('Firebase authentication is not ready');
+        if (!opponent?.id || opponent.id === currentUid) throw new Error('Invalid opponent');
+        const profile = getProfile() || {};
+        const challengeRef = doc(collection(db, 'challenges'));
+        await setDoc(challengeRef, {
+          creatorUid: currentUid,
+          creatorName: String(profile.name || 'طالب').slice(0, 60),
+          joinerUid: String(opponent.id),
+          joinerName: String(opponent.name || 'طالب').slice(0, 60),
+          status: 'waiting',
+          createdAt: Date.now()
+        });
+        watchChallenge(challengeRef, 'sender');
+        return challengeRef.id;
+      }
+    };
 
     function getProfile() {
       // This function is installed by the page's main (non-module) script.
@@ -3069,9 +3160,12 @@
     onAuthStateChanged(auth, async user => {
       currentUid = user?.uid || null;
       if (unsubscribePresence) { unsubscribePresence(); unsubscribePresence = null; }
+      if (unsubscribeIncomingChallenges) { unsubscribeIncomingChallenges(); unsubscribeIncomingChallenges = null; }
+      if (unsubscribeActiveChallenge) { unsubscribeActiveChallenge(); unsubscribeActiveChallenge = null; }
       if (!user) return;
       stopping = false;
       try {
+        startChallengeInbox(user.uid);
         unsubscribePresence = onSnapshot(collection(db, PRESENCE_COLLECTION), snapshot => {
           const now = Date.now();
           const rows = [];
