@@ -1886,6 +1886,36 @@
       const next = document.getElementById('practice-next'); next.disabled = false; next.classList.remove('opacity-40');
     }
 
+    // مصدر موحد لحالة الاتصال في جميع أقسام المنصة.
+    function getConnectedStudents() {
+      const byId = new Map();
+      [...ONLINE_STUDENTS, ...REMOTE_ONLINE_STUDENTS].forEach((u, idx) => {
+        if (!u || !u.name) return;
+        const id = String(u.id || ('student_' + idx));
+        byId.set(id, {
+          ...u, id, name: u.name, track: u.track || 'علمي علوم',
+          avatar: u.avatar || AVATAR_PRESETS[0], status: 'متصل الآن',
+          points: Number(u.points ?? u.dailyPoints ?? 0),
+          answered: Number(u.answered ?? u.dailyCorrect ?? 0), isMe: false
+        });
+      });
+      return [...byId.values()];
+    }
+
+    function isStudentOnline(identifier, name) {
+      if (identifier && state.user && String(identifier) === String(state.user.uid || state.user.id || '')) return true;
+      if (name && state.user?.name && name === state.user.name) return true;
+      const students = getConnectedStudents();
+      return students.some(u => (identifier && u.id === String(identifier)) || (name && u.name === name));
+    }
+
+    function renderPresenceLabel(identifier, name) {
+      const online = isStudentOnline(identifier, name);
+      return online
+        ? '<span class="inline-flex items-center gap-1 text-[10px] font-bold text-emerald-600"><span class="w-1.5 h-1.5 rounded-full bg-emerald-500"></span>متصل الآن</span>'
+        : '<span class="inline-flex items-center gap-1 text-[10px] font-bold text-slate-400"><span class="w-1.5 h-1.5 rounded-full bg-slate-400"></span>غير متصل</span>';
+    }
+
     // المنتدى
     function renderForum() {
       const sel = document.getElementById('forum-subject-input');
@@ -1923,7 +1953,7 @@
                 <span class="px-2.5 py-1 rounded-full text-[11px] font-extrabold bg-emerald-100 dark:bg-emerald-950/60 text-emerald-800 dark:text-emerald-300">${escapeHtml(subj)}</span>
                 ${isPending ? `<span class="px-2.5 py-1 rounded-full text-[11px] font-extrabold bg-amber-100 dark:bg-amber-950/60 text-amber-800 dark:text-amber-300 border border-amber-300 dark:border-amber-700">بانتظار موافقة صانع / مشرف المنصة</span>` : ''}
               </div>
-              <span class="text-[11px] text-slate-500">${escapeHtml(p.author)} • ${escapeHtml(p.time)}</span>
+              <span class="text-[11px] text-slate-500">${escapeHtml(p.author)} ${renderPresenceLabel(p.authorId, p.author)} • ${escapeHtml(p.time)}</span>
             </div>
             <h3 class="font-extrabold text-base">${escapeHtml(p.title)}</h3>
             ${p.body ? `<p class="text-sm text-slate-700 dark:text-slate-300 leading-relaxed">${escapeHtml(p.body)}</p>` : ''}
@@ -1937,7 +1967,7 @@
             ${!isPending ? `<div class="border-t border-slate-100 dark:border-slate-800 pt-3 space-y-2">` : `<div class="hidden">`}
               ${(p.replies || []).map(r => `
                 <div class="p-3 rounded-2xl bg-slate-50 dark:bg-slate-800/70 text-xs space-y-1.5">
-                  <div class="font-extrabold text-indigo-600 dark:text-indigo-400">${escapeHtml(r.author)} <span class="font-normal text-slate-400">• ${escapeHtml(r.time)}</span></div>
+                  <div class="font-extrabold text-indigo-600 dark:text-indigo-400">${escapeHtml(r.author)} ${renderPresenceLabel(r.authorId, r.author)} <span class="font-normal text-slate-400">• ${escapeHtml(r.time)}</span></div>
                   ${r.text ? `<div>${escapeHtml(r.text)}</div>` : ''}
                   ${r.image ? `<img src="${r.image}" alt="صورة الحل" class="max-h-60 rounded-xl border border-slate-200 dark:border-slate-700 object-contain" />` : ''}
                 </div>
@@ -1995,6 +2025,7 @@
       state.forumPosts.unshift({
         id: 'fp_' + Date.now(),
         author: state.user?.name || 'طالب',
+        authorId: state.user?.uid || state.user?.id || null,
         subject,
         title,
         body,
@@ -2048,7 +2079,7 @@
         return showToast('اكتب ردك أو أرفق صورة للحل.', 'error');
       }
       const saveReply = (imgData) => {
-        post.replies.push({ author: state.user?.name || 'طالب', text, image: imgData || null, time: 'الآن' });
+        post.replies.push({ author: state.user?.name || 'طالب', authorId: state.user?.uid || state.user?.id || null, text, image: imgData || null, time: 'الآن' });
         addPoints(5);
         saveState();
         showToast('تم إرسال ردك وحصلت على +5 نقاط!');
@@ -2369,14 +2400,14 @@
         dailyPoints: state.daily.points || 0,
         isMe: true,
       };
-      const challengeSorted = [...ONLINE_STUDENTS.map(u => ({ name: u.name, val: u.dailyCorrect, isMe: false })), { name: me.name, val: me.dailyCorrect, isMe: true }].sort((a, b) => b.val - a.val);
-      const pointsSorted = [...ONLINE_STUDENTS.map(u => ({ name: u.name, val: u.dailyPoints, isMe: false })), { name: me.name, val: me.dailyPoints, isMe: true }].sort((a, b) => b.val - a.val);
+      const challengeSorted = [...getConnectedStudents().map(u => ({ id: u.id, name: u.name, val: u.dailyCorrect || 0, isMe: false })), { name: me.name, val: me.dailyCorrect, isMe: true }].sort((a, b) => b.val - a.val);
+      const pointsSorted = [...getConnectedStudents().map(u => ({ id: u.id, name: u.name, val: u.dailyPoints || 0, isMe: false })), { name: me.name, val: me.dailyPoints, isMe: true }].sort((a, b) => b.val - a.val);
 
       document.getElementById('lb-challenge-list').innerHTML = challengeSorted.map((row, idx) => `
         <div class="flex items-center justify-between p-3 rounded-2xl border ${row.isMe ? 'border-emerald-500 bg-emerald-50/70 dark:bg-emerald-950/30' : 'border-slate-200 dark:border-slate-800'}">
           <div class="flex items-center gap-3">
             <span class="w-7 h-7 rounded-lg flex items-center justify-center text-xs font-black ${idx === 0 ? 'bg-amber-400 text-slate-900' : 'bg-slate-200 dark:bg-slate-800'}">${idx + 1}</span>
-            <span class="font-bold text-sm">${escapeHtml(row.name)} ${row.isMe ? '(أنت)' : ''}</span>
+            <span class="font-bold text-sm">${escapeHtml(row.name)} ${row.isMe ? '(أنت)' : ''} ${row.isMe ? '' : renderPresenceLabel(row.id, row.name)}</span>
             ${idx === 0 ? '<span class="px-2 py-0.5 rounded-full text-[10px] font-extrabold bg-emerald-100 text-emerald-800 border border-emerald-300">افضل طالب</span>' : ''}
           </div>
           <span class="font-extrabold text-sm text-emerald-600">${row.val} صح</span>
@@ -2387,7 +2418,7 @@
         <div class="flex items-center justify-between p-3 rounded-2xl border ${row.isMe ? 'border-purple-500 bg-purple-50/70 dark:bg-purple-950/30' : 'border-slate-200 dark:border-slate-800'}">
           <div class="flex items-center gap-3">
             <span class="w-7 h-7 rounded-lg flex items-center justify-center text-xs font-black ${idx === 0 ? 'bg-purple-600 text-white' : 'bg-slate-200 dark:bg-slate-800'}">${idx + 1}</span>
-            <span class="font-bold text-sm">${escapeHtml(row.name)} ${row.isMe ? '(أنت)' : ''}</span>
+            <span class="font-bold text-sm">${escapeHtml(row.name)} ${row.isMe ? '(أنت)' : ''} ${row.isMe ? '' : renderPresenceLabel(row.id, row.name)}</span>
             ${idx === 0 ? '<span class="px-2 py-0.5 rounded-full text-[10px] font-extrabold bg-purple-100 text-purple-800 border border-purple-300">جامع النقاط</span>' : ''}
           </div>
           <span class="font-extrabold text-sm text-purple-600">${row.val} نقطة</span>
@@ -2400,7 +2431,8 @@
       const contactsBox = document.getElementById('dm-contacts-list');
       const body = document.getElementById('dm-chat-body');
       const form = document.getElementById('dm-send-form');
-      if (!ONLINE_STUDENTS.length) {
+      const connectedStudents = getConnectedStudents();
+      if (!connectedStudents.length) {
         contactsBox.innerHTML = `<div class="text-center text-xs text-slate-400 py-8">لا يوجد طلاب متصلون حالياً</div>`;
         document.getElementById('dm-chat-header').innerHTML = `<span class="text-sm font-bold text-slate-500">لا توجد محادثات نشطة حالياً</span>`;
         body.innerHTML = `<div class="text-center text-xs text-slate-400 py-10">ستظهر المحادثات هنا بمجرد اتصال طلاب آخرين</div>`;
@@ -2408,7 +2440,7 @@
         return;
       }
       if (form) form.classList.remove('opacity-50', 'pointer-events-none');
-      contactsBox.innerHTML = ONLINE_STUDENTS.map(u => `
+      contactsBox.innerHTML = connectedStudents.map(u => `
         <button type="button" onclick="activeDMContactId='${u.id}'; renderMessages();" class="w-full flex items-center gap-2.5 p-2.5 rounded-2xl text-right transition ${activeDMContactId === u.id ? 'bg-indigo-50 dark:bg-indigo-950/50 border border-indigo-300 dark:border-indigo-700' : 'hover:bg-slate-100 dark:hover:bg-slate-800'}">
           <img src="${u.avatar}" class="w-9 h-9 rounded-xl object-cover" />
           <div class="min-w-0">
@@ -2418,7 +2450,7 @@
         </button>
       `).join('');
 
-      const contact = ONLINE_STUDENTS.find(u => u.id === activeDMContactId) || ONLINE_STUDENTS[0];
+      const contact = connectedStudents.find(u => u.id === activeDMContactId) || connectedStudents[0];
       activeDMContactId = contact.id;
       document.getElementById('dm-chat-header').innerHTML = `
         <img src="${contact.avatar}" class="w-9 h-9 rounded-xl object-cover" />
@@ -2460,13 +2492,14 @@
     // تحدي شخص (عرض المتصلين المتاحين + زر تحدي + غرفة انتظار + شهادة تلقائية)
     function renderChallengeLobby() {
       const list = document.getElementById('online-players-list');
-      document.getElementById('online-count-label').textContent = `${ONLINE_STUDENTS.length} متصلين الآن`;
-      if (!ONLINE_STUDENTS.length) {
+      const connectedStudents = getConnectedStudents();
+      document.getElementById('online-count-label').textContent = `${connectedStudents.length} متصلين الآن`;
+      if (!connectedStudents.length) {
         list.innerHTML = `<div class="sm:col-span-2 text-center py-8 text-sm font-bold text-slate-500">لا يوجد طلاب متصلون متاحون للتحدي حالياً.</div>`;
         refreshIcons();
         return;
       }
-      list.innerHTML = ONLINE_STUDENTS.map(u => `
+      list.innerHTML = connectedStudents.map(u => `
         <div class="flex items-center justify-between gap-3 p-3.5 rounded-2xl border border-slate-200 dark:border-slate-700 bg-slate-50/70 dark:bg-slate-800/50">
           <div class="flex items-center gap-3 min-w-0">
             <img src="${u.avatar}" class="w-11 h-11 rounded-xl object-cover shrink-0" />
@@ -2482,7 +2515,7 @@
     }
 
     function sendChallengeRequest(opponentId) {
-      const opp = ONLINE_STUDENTS.find(u => u.id === opponentId);
+      const opp = getConnectedStudents().find(u => u.id === opponentId);
       if (!opp) return;
       document.getElementById('challenge-lobby').classList.add('hidden');
       document.getElementById('challenge-arena').classList.remove('hidden');
@@ -2630,7 +2663,7 @@
       if (!user) return;
       selectedProfileAvatar = user.avatar || AVATAR_PRESETS[0];
       document.getElementById('profile-avatar-img').src = selectedProfileAvatar;
-      document.getElementById('profile-display-name').textContent = user.name;
+      document.getElementById('profile-display-name').innerHTML = `${escapeHtml(user.name)} ${renderPresenceLabel(user.uid || user.id || 'me', user.name)}`;
       document.getElementById('profile-badge').innerHTML = renderVerificationBadge(user.verification);
       document.getElementById('profile-display-track').textContent = `الشعبة: ${user.track}`;
       const codeVal = ensureUserShortCode();
@@ -2691,6 +2724,7 @@
       if (state.user && state.user.name) {
         list.push({
           id: 'me',
+          uid: state.user.uid || state.user.id || 'me',
           name: state.user.name,
           track: state.user.track || 'علمي علوم',
           avatar: state.user.avatar || AVATAR_PRESETS[0],
@@ -2701,17 +2735,11 @@
           isMe: true,
         });
       }
-      [...ONLINE_STUDENTS, ...REMOTE_ONLINE_STUDENTS].forEach((u, idx) => {
+      getConnectedStudents().forEach((u, idx) => {
         list.push({
-          id: u.id || ('st_' + idx),
-          name: u.name,
-          track: u.track || 'علمي علوم',
-          avatar: u.avatar || AVATAR_PRESETS[0],
-          shortCode: u.shortCode || String(2000 + idx),
-          status: u.status || 'متصل بيذاكر',
-          points: u.dailyPoints || 0,
-          answered: u.dailyCorrect || 0,
-          isMe: false,
+          id: u.id, uid: u.id, name: u.name, track: u.track,
+          avatar: u.avatar, shortCode: u.shortCode || String(2000 + idx),
+          status: 'متصل الآن', points: u.points || 0, answered: u.answered || 0, isMe: false,
         });
       });
       return list;
@@ -2770,7 +2798,7 @@
             <img src="${student.avatar}" alt="${escapeHtml(student.name)}" class="w-16 h-16 rounded-2xl object-cover border-2 border-indigo-500" />
             <div>
               <h3 class="text-lg font-extrabold">${escapeHtml(student.name)}</h3>
-              <p class="text-xs text-slate-500">${escapeHtml(student.track)} • متصل بيذاكر</p>
+              <p class="text-xs text-slate-500">${escapeHtml(student.track)} • ${renderPresenceLabel(student.uid || student.id, student.name)}</p>
               <p class="text-xs font-extrabold text-indigo-600 dark:text-indigo-400 mt-0.5" dir="ltr">الكود: ${escapeHtml(student.shortCode)}</p>
             </div>
           </div>
@@ -2943,9 +2971,18 @@
       };
     };
     window.renderOnlineView = renderOnlineView;
+    window.esalRefreshPresenceUI = function () {
+      if (!state || !state.user) return;
+      if (state.currentView === 'online') renderOnlineView();
+      else if (state.currentView === 'challenge') renderChallengeLobby();
+      else if (state.currentView === 'messages') renderMessages();
+      else if (state.currentView === 'leaderboard') renderLeaderboard();
+      else if (state.currentView === 'forum') renderForum();
+      else if (state.currentView === 'profile') renderProfile();
+    };
     window.esalSetRemoteStudents = function (rows) {
       REMOTE_ONLINE_STUDENTS.splice(0, REMOTE_ONLINE_STUDENTS.length, ...(Array.isArray(rows) ? rows : []));
-      if (state.currentView === 'online') renderOnlineView();
+      window.esalRefreshPresenceUI();
     };
   </script>
 
@@ -3050,7 +3087,7 @@
             });
           });
           REMOTE_ONLINE_STUDENTS.splice(0, REMOTE_ONLINE_STUDENTS.length, ...rows);
-          if (typeof window.renderOnlineView === 'function') window.renderOnlineView();
+          if (typeof window.esalRefreshPresenceUI === 'function') window.esalRefreshPresenceUI();
         }, error => {
           console.error('Presence listener failed:', error);
           setConnectionLabel('فشل تحميل قائمة المتصلين — راجع قواعد Firestore');
