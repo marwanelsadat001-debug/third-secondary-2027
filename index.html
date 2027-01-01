@@ -883,7 +883,7 @@
             <div class="w-12 h-12 rounded-2xl bg-white/15 flex items-center justify-center"><i data-lucide="swords" class="w-7 h-7"></i></div>
             <div>
               <h1 class="text-2xl font-extrabold">تحدي شخص</h1>
-              <p class="text-sm text-white/80">اختر أحد الطلاب المتصلين واضغط «تحدي» لإرسال طلب ودخول الغرفة فوراً</p>
+              <p class="text-sm text-white/80">اختر طالبًا متصلًا لإرسال طلب تحدي حقيقي — تبدأ المباراة بعد قبوله فقط</p>
             </div>
           </div>
           <span id="firebase-connection-status" class="inline-flex items-center gap-2 rounded-full bg-amber-300/20 border border-amber-200/30 px-3 py-1.5 text-xs font-bold">متاح محلياً ولحظياً</span>
@@ -2502,7 +2502,7 @@
       list.innerHTML = connectedStudents.map(u => `
         <div class="flex items-center justify-between gap-3 p-3.5 rounded-2xl border border-slate-200 dark:border-slate-700 bg-slate-50/70 dark:bg-slate-800/50">
           <div class="flex items-center gap-3 min-w-0">
-            <img src="${u.avatar}" class="w-11 h-11 rounded-xl object-cover shrink-0" />
+            <img src="${escapeHtml(u.avatar || AVATAR_PRESETS[0])}" alt="صورة ${escapeHtml(u.name)}" onerror="this.onerror=null;this.src='${AVATAR_PRESETS[0]}'" class="w-11 h-11 rounded-xl object-cover shrink-0" />
             <div class="min-w-0">
               <div class="font-extrabold text-sm truncate">${escapeHtml(u.name)}</div>
               <div class="text-[11px] text-slate-500">${escapeHtml(u.track)} • <span class="text-emerald-600 font-bold">${escapeHtml(u.status)}</span></div>
@@ -2517,6 +2517,12 @@
     function sendChallengeRequest(opponentId) {
       const opp = getConnectedStudents().find(u => u.id === opponentId);
       if (!opp) return;
+      // Never simulate acceptance or opponent answers. A real Firebase challenge
+      // transport must be available before opening a match.
+      if (!window.esalChallengeApi || typeof window.esalChallengeApi.send !== 'function') {
+        showToast('التحدي المباشر بين حسابين لم يُفعّل بعد. لم يتم إرسال طلب ولم تبدأ مباراة وهمية.', 'error');
+        return;
+      }
       document.getElementById('challenge-lobby').classList.add('hidden');
       document.getElementById('challenge-arena').classList.remove('hidden');
       document.getElementById('arena-waiting').classList.remove('hidden');
@@ -2532,18 +2538,12 @@
 
       addNotification(`تم إرسال طلب تحدي إلى ${opp.name} ودخلت غرفة الانتظار.`);
 
-      const questions = shuffleArray(QUESTIONS).slice(0, 5).map(mixQuestion);
-      localChallenge = { opponent: opp, questions, index: 0, myScore: 0, oppScore: 0, myCorrect: 0, answered: false };
-
-      // محاكاة قبول المنافس بعد 2.5 ثانية للدخول المباشر للغرفة
-      localChallenge._acceptTimeout = setTimeout(() => {
-        if (!localChallenge) return;
-        addNotification(`قبل ${opp.name} طلب التحدي! بدأت المباراة الآن.`);
-        showToast(`قبل ${opp.name} التحدي!`);
-        document.getElementById('arena-waiting').classList.add('hidden');
-        document.getElementById('arena-playing').classList.remove('hidden');
-        renderLocalChallengeQuestion();
-      }, 2500);
+      // Real invitation transport will own the room lifecycle; no local bot fallback.
+      window.esalChallengeApi.send(opp).catch(error => {
+        console.error('Challenge request failed:', error);
+        leaveChallengeRoom();
+        showToast('تعذر إرسال طلب التحدي. تحقق من اتصال Firebase وقواعد Firestore.', 'error');
+      });
     }
 
     function renderLocalChallengeQuestion() {
@@ -2768,7 +2768,7 @@
         <div class="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-3xl p-4 space-y-3 shadow-sm">
           <div class="flex items-center justify-between gap-3">
             <div class="flex items-center gap-3.5 min-w-0">
-              <img src="${u.avatar || AVATAR_PRESETS[0]}" alt="صورة ${escapeHtml(u.name)}" class="w-14 h-14 rounded-2xl object-cover border-2 border-indigo-500/40 bg-slate-100 dark:bg-slate-800 shrink-0" />
+              <img src="${escapeHtml(u.avatar || AVATAR_PRESETS[0])}" alt="صورة ${escapeHtml(u.name)}" onerror="this.onerror=null;this.src='${AVATAR_PRESETS[0]}'" class="w-14 h-14 rounded-2xl object-cover border-2 border-indigo-500/40 bg-slate-100 dark:bg-slate-800 shrink-0" />
               <div class="min-w-0">
                 <div class="font-extrabold text-base truncate text-slate-900 dark:text-white">${escapeHtml(u.name)} ${u.isMe ? '<span class="text-xs font-bold text-indigo-600 dark:text-indigo-400">(أنت)</span>' : ''}</div>
               </div>
