@@ -3276,7 +3276,9 @@
         answered: Math.max(0, Math.min(10000000, Number(profile.answered) || 0)),
         dailyPoints: Math.max(0, Math.min(10000000, Number(profile.dailyPoints) || 0)),
         dailyCorrect: Math.max(0, Math.min(10000000, Number(profile.dailyCorrect) || 0)),
-        updatedAt: now
+        updatedAt: now,
+        // Required by Firestore presence rules; without this, every heartbeat is rejected.
+        lastSeen: now
       };
       try {
         // Directory is persistent: it is NOT deleted when the student goes offline.
