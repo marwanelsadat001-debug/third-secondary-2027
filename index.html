@@ -1317,6 +1317,8 @@
     ];
 
     const ONLINE_STUDENTS = [];
+    // Students received from Firestore presence (shared across devices).
+    const REMOTE_ONLINE_STUDENTS = [];
 
     const SUBJECTS = [
       { id: 'arabic', name: 'اللغة العربية', icon: 'book-open', color: 'from-amber-500 to-orange-600', tracks: ['علمي علوم', 'علمي رياضة', 'أدبي'] },
@@ -1448,6 +1450,8 @@
 
     function saveState() {
       writeJson(localStorage, STORAGE_KEY, state);
+      // Keep the shared online card in sync after profile/stat changes.
+      if (typeof window.esalRefreshPresence === 'function') window.esalRefreshPresence();
     }
 
     function ensureDailyReset() {
@@ -1608,6 +1612,7 @@
     function logoutUser() {
       stopTimer();
       leaveChallengeRoom(true);
+      if (typeof window.esalStopPresence === 'function') window.esalStopPresence();
       state.user = null;
       saveState();
       navigateTo('login');
@@ -2696,7 +2701,7 @@
           isMe: true,
         });
       }
-      ONLINE_STUDENTS.forEach((u, idx) => {
+      [...ONLINE_STUDENTS, ...REMOTE_ONLINE_STUDENTS].forEach((u, idx) => {
         list.push({
           id: u.id || ('st_' + idx),
           name: u.name,
@@ -2924,6 +2929,150 @@
     document.addEventListener('keydown', (e) => {
       if (e.key === 'Escape' && isDockMenuOpen) {
         toggleDockMenu(false);
+      }
+    });
+  </script>
+  <script>
+    // Safe bridge from Firebase's module script to this page's local student state.
+    window.esalGetPresenceProfile = function () {
+      if (!state || !state.user) return null;
+      return {
+        name: state.user.name, track: state.user.track, avatar: state.user.avatar,
+        shortCode: ensureUserShortCode(), points: state.stats?.points || 0,
+        answered: state.stats?.answered || 0
+      };
+    };
+    window.renderOnlineView = renderOnlineView;
+    window.esalSetRemoteStudents = function (rows) {
+      REMOTE_ONLINE_STUDENTS.splice(0, REMOTE_ONLINE_STUDENTS.length, ...(Array.isArray(rows) ? rows : []));
+      if (state.currentView === 'online') renderOnlineView();
+    };
+  </script>
+
+  <script type="module">
+    import { initializeApp } from 'https://www.gstatic.com/firebasejs/13.5.1/firebase-app.js';
+    import { getAuth, signInAnonymously, onAuthStateChanged } from 'https://www.gstatic.com/firebasejs/13.5.1/firebase-auth.js';
+    import { getFirestore, collection, doc, setDoc, deleteDoc, onSnapshot } from 'https://www.gstatic.com/firebasejs/13.5.1/firebase-firestore.js';
+
+    const firebaseConfig = {
+      apiKey: 'AIzaSyCWFecqzB5YQTj1TKHld0EBdFZMAkxhvxU',
+      authDomain: 'es2althanwy.firebaseapp.com',
+      projectId: 'es2althanwy',
+      storageBucket: 'es2althanwy.firebasestorage.app',
+      messagingSenderId: '791903562522',
+      appId: '1:791903562522:web:fb98a3830157bbc35f9aa3',
+      measurementId: 'G-6JB50PWYN5'
+    };
+
+    const app = initializeApp(firebaseConfig);
+    const auth = getAuth(app);
+    const db = getFirestore(app);
+    const PRESENCE_COLLECTION = 'presence';
+    const STALE_AFTER_MS = 90 * 1000;
+    let currentUid = null;
+    let heartbeatTimer = null;
+    let unsubscribePresence = null;
+    let stopping = false;
+
+    function getProfile() {
+      // This function is installed by the page's main (non-module) script.
+      return typeof window.esalGetPresenceProfile === 'function' ? window.esalGetPresenceProfile() : null;
+    }
+
+    function setConnectionLabel(message, good = false) {
+      const el = document.getElementById('firebase-connection-status');
+      if (!el) return;
+      el.textContent = message;
+      el.className = 'inline-flex items-center gap-2 rounded-full px-3 py-1.5 text-xs font-bold ' +
+        (good ? 'bg-emerald-300/20 border border-emerald-200/30 text-emerald-700 dark:text-emerald-300' : 'bg-amber-300/20 border border-amber-200/30 text-amber-700 dark:text-amber-300');
+    }
+
+    async function publishPresence() {
+      if (!currentUid || stopping) return;
+      const profile = getProfile();
+      if (!profile || !profile.name) return;
+      const payload = {
+        name: String(profile.name).slice(0, 60),
+        track: String(profile.track || 'علمي علوم').slice(0, 40),
+        avatar: String(profile.avatar || '').length <= 100000 ? String(profile.avatar || '') : '',
+        shortCode: String(profile.shortCode || '').slice(0, 12),
+        points: Math.max(0, Math.min(10000000, Number(profile.points) || 0)),
+        answered: Math.max(0, Math.min(10000000, Number(profile.answered) || 0)),
+        lastSeen: Date.now()
+      };
+      try {
+        await setDoc(doc(db, PRESENCE_COLLECTION, currentUid), payload, { merge: true });
+        setConnectionLabel('متصل — المزامنة تعمل', true);
+      } catch (error) {
+        console.error('Presence publish failed:', error);
+        setConnectionLabel('تعذر تحديث المتصلين — راجع قواعد Firestore');
+      }
+    }
+
+    function startHeartbeat() {
+      if (heartbeatTimer) clearInterval(heartbeatTimer);
+      publishPresence();
+      heartbeatTimer = setInterval(publishPresence, 25000);
+    }
+
+    async function stopPresence() {
+      stopping = true;
+      if (heartbeatTimer) clearInterval(heartbeatTimer);
+      heartbeatTimer = null;
+      if (currentUid) {
+        try { await deleteDoc(doc(db, PRESENCE_COLLECTION, currentUid)); }
+        catch (error) { console.warn('Could not clear presence immediately:', error); }
+      }
+    }
+
+    window.esalRefreshPresence = () => { stopping = false; publishPresence(); };
+    window.esalStopPresence = () => { stopPresence(); };
+    window.esalGetPresenceProfile = window.esalGetPresenceProfile || (() => null);
+
+    onAuthStateChanged(auth, async user => {
+      currentUid = user?.uid || null;
+      if (unsubscribePresence) { unsubscribePresence(); unsubscribePresence = null; }
+      if (!user) return;
+      stopping = false;
+      try {
+        unsubscribePresence = onSnapshot(collection(db, PRESENCE_COLLECTION), snapshot => {
+          const now = Date.now();
+          const rows = [];
+          snapshot.forEach(item => {
+            const data = item.data();
+            if (item.id === currentUid || !data.name || !Number.isFinite(data.lastSeen)) return;
+            if (now - data.lastSeen > STALE_AFTER_MS) return;
+            rows.push({
+              id: item.id, name: data.name, track: data.track || 'علمي علوم',
+              avatar: data.avatar || '', shortCode: data.shortCode || '',
+              dailyPoints: data.points || 0, dailyCorrect: data.answered || 0,
+              status: 'متصل بيذاكر'
+            });
+          });
+          REMOTE_ONLINE_STUDENTS.splice(0, REMOTE_ONLINE_STUDENTS.length, ...rows);
+          if (typeof window.renderOnlineView === 'function') window.renderOnlineView();
+        }, error => {
+          console.error('Presence listener failed:', error);
+          setConnectionLabel('فشل تحميل قائمة المتصلين — راجع قواعد Firestore');
+        });
+        startHeartbeat();
+      } catch (error) {
+        console.error('Presence setup failed:', error);
+        setConnectionLabel('تعذر الاتصال بخدمة المتصلين');
+      }
+    });
+
+    signInAnonymously(auth).catch(error => {
+      console.error('Firebase anonymous sign-in failed:', error);
+      setConnectionLabel('تعذر تسجيل الدخول إلى Firebase');
+    });
+
+    // A heartbeat expires after 90 seconds if a tab/device closes unexpectedly.
+    window.addEventListener('pagehide', () => {
+      if (heartbeatTimer) clearInterval(heartbeatTimer);
+      if (currentUid) {
+        // Best-effort cleanup; the 90-second expiry is the reliable fallback.
+        deleteDoc(doc(db, PRESENCE_COLLECTION, currentUid)).catch(() => {});
       }
     });
   </script>
