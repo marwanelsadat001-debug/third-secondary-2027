@@ -335,6 +335,22 @@
         </div>
 
         <form id="login-form" onsubmit="handleLoginSubmit(event)" class="space-y-5">
+          <div>
+            <label for="account-mode" class="block text-sm font-bold mb-1.5">نوع الدخول</label>
+            <select id="account-mode" class="w-full px-4 py-3 rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-800">
+              <option value="register">إنشاء حساب جديد (أول مرة)</option>
+              <option value="login">لدي حساب بالفعل — تسجيل الدخول</option>
+            </select>
+          </div>
+          <div>
+            <label for="account-email" class="block text-sm font-bold mb-1.5">البريد الإلكتروني</label>
+            <input id="account-email" type="email" autocomplete="email" required maxlength="160" placeholder="name@example.com" class="w-full px-4 py-3 rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-800" />
+          </div>
+          <div>
+            <label for="account-password" class="block text-sm font-bold mb-1.5">كلمة المرور (8 أحرف على الأقل)</label>
+            <input id="account-password" type="password" autocomplete="new-password" minlength="8" required maxlength="128" placeholder="اكتب كلمة مرور قوية" class="w-full px-4 py-3 rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-800" />
+          </div>
+          <p id="account-auth-feedback" class="hidden text-sm font-bold rounded-xl p-3 bg-rose-50 text-rose-700 dark:bg-rose-950/30 dark:text-rose-300" role="alert"></p>
           <div class="flex flex-col sm:flex-row items-center gap-4 p-4 rounded-2xl bg-slate-50 dark:bg-slate-800/60 border border-slate-200/70 dark:border-slate-700">
             <img id="login-avatar-preview" src="" alt="معاينة الصورة" class="w-20 h-20 rounded-2xl object-cover border-2 border-indigo-500 bg-white shrink-0" />
             <div class="flex-1 w-full space-y-2.5">
@@ -374,7 +390,7 @@
           </div>
 
           <button type="submit" class="glow-btn w-full py-3.5 rounded-2xl bg-indigo-600 hover:bg-indigo-700 text-white font-extrabold text-base shadow-sm transition">
-            حفظ والدخول إلى المنصة
+            إنشاء الحساب والدخول إلى المنصة
           </button>
         </form>
       </div>
@@ -1640,16 +1656,58 @@
       reader.readAsDataURL(file);
     }
 
-    function handleLoginSubmit(event) {
+    async function handleLoginSubmit(event) {
       event.preventDefault();
+      const feedback = document.getElementById('account-auth-feedback');
+      const submit = document.querySelector('#login-form button[type="submit"]');
+      const mode = document.getElementById('account-mode')?.value || 'register';
+      const email = document.getElementById('account-email')?.value.trim() || '';
+      const password = document.getElementById('account-password')?.value || '';
       const name = document.getElementById('login-name')?.value.trim() || '';
       const track = document.querySelector('input[name="track"]:checked')?.value || 'علمي علوم';
       if (name.length < 2) return;
-      state.user = { name, track, avatar: selectedLoginAvatar || AVATAR_PRESETS[0], verification: state.user?.verification || null, shortCode: state.user?.shortCode || String(Math.floor(1000 + Math.random() * 9000)) };
-      saveState();
-      if (typeof window.esalRefreshPresence === 'function') window.esalRefreshPresence();
-      navigateTo('home');
+      if (feedback) { feedback.textContent = ''; feedback.classList.add('hidden'); }
+      if (submit) { submit.disabled = true; submit.textContent = 'جارٍ تأمين الحساب...'; }
+      try {
+        if (typeof window.esalAuthAccount !== 'function') throw new Error('خدمة الحسابات لم تجهز بعد. حدّث الصفحة وحاول مرة أخرى.');
+        const account = await window.esalAuthAccount(mode, email, password);
+        const saved = account.profile || {};
+        state.user = {
+          name: String(saved.name || name).trim(),
+          track: saved.track || track,
+          avatar: saved.avatar || selectedLoginAvatar || AVATAR_PRESETS[0],
+          verification: saved.verification || state.user?.verification || null,
+          shortCode: saved.shortCode || state.user?.shortCode || String(Math.floor(1000 + Math.random() * 9000)),
+          uid: account.uid, email: account.email
+        };
+        if (!state.stats) state.stats = {};
+        if (saved.points != null) state.stats.points = Number(saved.points) || 0;
+        if (saved.answered != null) state.stats.answered = Number(saved.answered) || 0;
+        saveState();
+        if (typeof window.esalRefreshPresence === 'function') window.esalRefreshPresence();
+        navigateTo('home');
+      } catch (error) {
+        console.error('Account sign-in failed:', error);
+        const code = String(error?.code || '');
+        let message = error?.message || 'تعذر إنشاء الحساب.';
+        if (code.includes('email-already-in-use')) message = 'البريد مستخدم بالفعل. اختر «لدي حساب بالفعل» وسجّل الدخول.';
+        else if (code.includes('invalid-credential') || code.includes('wrong-password') || code.includes('user-not-found')) message = 'البريد الإلكتروني أو كلمة المرور غير صحيحة.';
+        else if (code.includes('weak-password')) message = 'كلمة المرور ضعيفة؛ استخدم 8 أحرف على الأقل.';
+        else if (code.includes('operation-not-allowed')) message = 'تسجيل البريد وكلمة المرور غير مفعّل في إعدادات Firebase حتى الآن.';
+        else if (code.includes('network-request-failed')) message = 'الاتصال بالإنترنت غير مستقر. حاول مرة أخرى.';
+        if (feedback) { feedback.textContent = message; feedback.classList.remove('hidden'); }
+        else if (typeof window.showToast === 'function') window.showToast(message, 'error');
+      } finally {
+        if (submit) { submit.disabled = false; submit.textContent = mode === 'login' ? 'تسجيل الدخول' : 'إنشاء الحساب والدخول إلى المنصة'; }
+      }
     }
+
+    document.getElementById('account-mode')?.addEventListener('change', event => {
+      const button = document.querySelector('#login-form button[type="submit"]');
+      const password = document.getElementById('account-password');
+      if (password) password.autocomplete = event.target.value === 'login' ? 'current-password' : 'new-password';
+      if (button) button.textContent = event.target.value === 'login' ? 'تسجيل الدخول' : 'إنشاء الحساب والدخول إلى المنصة';
+    });
 
     function handleProfileUpdate(event) {
       event.preventDefault();
@@ -3088,8 +3146,8 @@
 
   <script type="module">
     import { initializeApp } from 'https://www.gstatic.com/firebasejs/13.5.1/firebase-app.js';
-    import { getAuth, signInAnonymously, onAuthStateChanged } from 'https://www.gstatic.com/firebasejs/13.5.1/firebase-auth.js';
-    import { getFirestore, collection, doc, setDoc, addDoc, deleteDoc, onSnapshot, query, where, updateDoc } from 'https://www.gstatic.com/firebasejs/13.5.1/firebase-firestore.js';
+    import { getAuth, signInAnonymously, onAuthStateChanged, EmailAuthProvider, linkWithCredential, signInWithEmailAndPassword } from 'https://www.gstatic.com/firebasejs/13.5.1/firebase-auth.js';
+    import { getFirestore, collection, doc, setDoc, addDoc, deleteDoc, onSnapshot, query, where, updateDoc, getDoc } from 'https://www.gstatic.com/firebasejs/13.5.1/firebase-firestore.js';
 
     const firebaseConfig = {
       apiKey: 'AIzaSyCWFecqzB5YQTj1TKHld0EBdFZMAkxhvxU',
@@ -3104,6 +3162,34 @@
     const app = initializeApp(firebaseConfig);
     const auth = getAuth(app);
     const db = getFirestore(app);
+    // Link the first email/password account to the existing anonymous UID. This
+    // preserves that student's Firestore identity and data during migration.
+    window.esalAuthAccount = async (mode, email, password) => {
+      const cleanEmail = String(email || '').trim().toLowerCase();
+      if (!cleanEmail || !cleanEmail.includes('@') || String(password || '').length < 8) {
+        throw new Error('اكتب بريدًا إلكترونيًا صحيحًا وكلمة مرور من 8 أحرف على الأقل.');
+      }
+      let credentialUser;
+      if (mode === 'register') {
+        const current = auth.currentUser;
+        if (!current) throw new Error('انتظر تحميل خدمة الحسابات ثم حاول مرة أخرى.');
+        if (!current.isAnonymous) throw new Error('هذا الجهاز مسجل بالفعل بحساب. اختر «لدي حساب بالفعل» لتسجيل الدخول.');
+        const credential = EmailAuthProvider.credential(cleanEmail, String(password));
+        const linked = await linkWithCredential(current, credential);
+        credentialUser = linked.user;
+      } else {
+        const signed = await signInWithEmailAndPassword(auth, cleanEmail, String(password));
+        credentialUser = signed.user;
+      }
+      let profile = null;
+      try {
+        const snap = await getDoc(doc(db, DIRECTORY_COLLECTION, credentialUser.uid));
+        if (snap.exists()) profile = snap.data();
+      } catch (readError) {
+        console.warn('Could not read saved student profile:', readError);
+      }
+      return { uid: credentialUser.uid, profile, email: credentialUser.email || cleanEmail };
+    };
     const PRESENCE_COLLECTION = 'presence';
     const DIRECTORY_COLLECTION = 'studentDirectory';
     const STALE_AFTER_MS = 90 * 1000;
@@ -3373,10 +3459,12 @@
       }
     });
 
-    signInAnonymously(auth).catch(error => {
-      console.error('Firebase anonymous sign-in failed:', error);
-      setConnectionLabel('تعذر تسجيل الدخول إلى Firebase');
-    });
+    if (!auth.currentUser) {
+      signInAnonymously(auth).catch(error => {
+        console.error('Firebase anonymous sign-in failed:', error);
+        setConnectionLabel('تعذر تسجيل الدخول إلى Firebase');
+      });
+    }
 
     // A heartbeat expires after 90 seconds if a tab/device closes unexpectedly.
     window.addEventListener('pagehide', () => {
