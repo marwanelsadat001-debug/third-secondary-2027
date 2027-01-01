@@ -1318,7 +1318,7 @@
 
     const ONLINE_STUDENTS = [];
     // Students received from Firestore presence (shared across devices).
-    const REMOTE_ONLINE_STUDENTS = [];
+    const REMOTE_ONLINE_STUDENTS = []; // Includes registered students, whether online or offline.
 
     const SUBJECTS = [
       { id: 'arabic', name: 'اللغة العربية', icon: 'book-open', color: 'from-amber-500 to-orange-600', tracks: ['علمي علوم', 'علمي رياضة', 'أدبي'] },
@@ -1581,7 +1581,7 @@
       const isMe = (id && String(id) === String(state.user?.uid || state.user?.id || '')) ||
         (name && state.user?.name && String(name) === String(state.user.name));
       if (isMe) return renderOwnIdentity(name);
-      const remote = getConnectedStudents().find(u =>
+      const remote = getAllRegisteredStudents().find(u =>
         (id && String(u.id) === String(id)) || (!id && name && String(u.name) === String(name))
       );
       return `<span class="inline-flex items-center gap-1.5 min-w-0"><span class="truncate">${escapeHtml(name || 'طالب')}</span>${renderVerificationBadge(remote?.verification)}</span>`;
@@ -1647,6 +1647,7 @@
       if (name.length < 2) return;
       state.user = { name, track, avatar: selectedLoginAvatar || AVATAR_PRESETS[0], verification: state.user?.verification || null, shortCode: state.user?.shortCode || String(Math.floor(1000 + Math.random() * 9000)) };
       saveState();
+      if (typeof window.esalRefreshPresence === 'function') window.esalRefreshPresence();
       navigateTo('home');
     }
 
@@ -1943,20 +1944,26 @@
       const next = document.getElementById('practice-next'); next.disabled = false; next.classList.remove('opacity-40');
     }
 
-    // مصدر موحد لحالة الاتصال في جميع أقسام المنصة.
-    function getConnectedStudents() {
+    // المصدر الموحد: كل الحسابات المسجلة، مع حالة اتصال مستقلة لكل حساب.
+    function getAllRegisteredStudents() {
       const byId = new Map();
       [...ONLINE_STUDENTS, ...REMOTE_ONLINE_STUDENTS].forEach((u, idx) => {
         if (!u || !u.name) return;
         const id = String(u.id || ('student_' + idx));
         byId.set(id, {
           ...u, id, name: u.name, track: u.track || 'علمي علوم',
-          avatar: u.avatar || AVATAR_PRESETS[0], status: 'متصل الآن',
+          avatar: u.avatar || AVATAR_PRESETS[0],
+          status: u.isOnline ? 'متصل الآن' : 'غير متصل',
+          isOnline: !!u.isOnline,
           points: Number(u.points ?? u.dailyPoints ?? 0),
           answered: Number(u.answered ?? u.dailyCorrect ?? 0), isMe: false
         });
       });
       return [...byId.values()];
+    }
+
+    function getConnectedStudents() {
+      return getAllRegisteredStudents().filter(u => u.isOnline);
     }
 
     function isStudentOnline(identifier, name) {
@@ -2457,8 +2464,8 @@
         dailyPoints: state.daily.points || 0,
         isMe: true,
       };
-      const challengeSorted = [...getConnectedStudents().map(u => ({ id: u.id, name: u.name, val: u.dailyCorrect || 0, isMe: false })), { name: me.name, val: me.dailyCorrect, isMe: true }].sort((a, b) => b.val - a.val);
-      const pointsSorted = [...getConnectedStudents().map(u => ({ id: u.id, name: u.name, val: u.dailyPoints || 0, isMe: false })), { name: me.name, val: me.dailyPoints, isMe: true }].sort((a, b) => b.val - a.val);
+      const challengeSorted = [...getAllRegisteredStudents().map(u => ({ id: u.id, name: u.name, val: u.dailyCorrect ?? u.answered ?? 0, isMe: false })), { name: me.name, val: me.dailyCorrect, isMe: true }].sort((a, b) => b.val - a.val);
+      const pointsSorted = [...getAllRegisteredStudents().map(u => ({ id: u.id, name: u.name, val: u.dailyPoints ?? u.points ?? 0, isMe: false })), { name: me.name, val: me.dailyPoints, isMe: true }].sort((a, b) => b.val - a.val);
 
       document.getElementById('lb-challenge-list').innerHTML = challengeSorted.map((row, idx) => `
         <div class="flex items-center justify-between p-3 rounded-2xl border ${row.isMe ? 'border-emerald-500 bg-emerald-50/70 dark:bg-emerald-950/30' : 'border-slate-200 dark:border-slate-800'}">
@@ -2597,7 +2604,7 @@
     }
 
     function sendChallengeRequest(opponentId) {
-      const opp = getConnectedStudents().find(u => u.id === opponentId);
+      const opp = getAllRegisteredStudents().find(u => u.id === opponentId);
       if (!opp) return;
       // Never simulate acceptance or opponent answers. A real Firebase challenge
       // transport must be available before opening a match.
@@ -2811,17 +2818,20 @@
           track: state.user.track || 'علمي علوم',
           avatar: state.user.avatar || AVATAR_PRESETS[0],
           shortCode: ensureUserShortCode(),
-          status: 'متصل بيذاكر',
+          status: 'متصل الآن', isOnline: true,
+          verification: state.user.verification || null,
           points: state.stats.points || 0,
           answered: state.stats.answered || 0,
           isMe: true,
         });
       }
-      getConnectedStudents().forEach((u, idx) => {
+      getAllRegisteredStudents().forEach((u, idx) => {
         list.push({
           id: u.id, uid: u.id, name: u.name, track: u.track,
-          avatar: u.avatar, shortCode: u.shortCode || String(2000 + idx),
-          status: 'متصل الآن', points: u.points || 0, answered: u.answered || 0, isMe: false,
+          avatar: u.avatar, verification: u.verification || null,
+          shortCode: u.shortCode || String(2000 + idx),
+          status: u.isOnline ? 'متصل الآن' : 'غير متصل', isOnline: !!u.isOnline,
+          points: u.points || 0, answered: u.answered || 0, isMe: false,
         });
       });
       return list;
@@ -2836,12 +2846,12 @@
       });
 
       const countEl = document.getElementById('online-tab-count');
-      if (countEl) countEl.textContent = `${filtered.length} متصل`;
+      if (countEl) countEl.textContent = `${filtered.length} طالب مسجل`;
 
       const box = document.getElementById('online-users-list');
       if (!box) return;
       if (!filtered.length) {
-        box.innerHTML = `<div class="sm:col-span-2 bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-3xl p-8 text-center text-sm font-bold text-slate-500">لا يوجد طلاب متصلون مطابقون للبحث حالياً.</div>`;
+        box.innerHTML = `<div class="sm:col-span-2 bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-3xl p-8 text-center text-sm font-bold text-slate-500">لا يوجد طلاب مسجلون مطابقون للبحث حالياً.</div>`;
         refreshIcons();
         return;
       }
@@ -2855,9 +2865,9 @@
                 <div class="font-extrabold text-base truncate text-slate-900 dark:text-white">${renderStudentName(u.name, u.id)} ${u.isMe ? '<span class="text-xs font-bold text-indigo-600 dark:text-indigo-400">(أنت)</span>' : ''}</div>
               </div>
             </div>
-            <span class="shrink-0 inline-flex items-center gap-1 px-2.5 py-1 rounded-full text-[11px] font-extrabold bg-emerald-100 text-emerald-800 dark:bg-emerald-950/60 dark:text-emerald-300">
-              <span class="w-2 h-2 rounded-full bg-emerald-500"></span>
-              متصل
+            <span class="shrink-0 inline-flex items-center gap-1 px-2.5 py-1 rounded-full text-[11px] font-extrabold ${u.isOnline ? 'bg-emerald-100 text-emerald-800 dark:bg-emerald-950/60 dark:text-emerald-300' : 'bg-slate-100 text-slate-600 dark:bg-slate-800 dark:text-slate-300'}">
+              <span class="w-2 h-2 rounded-full ${u.isOnline ? 'bg-emerald-500' : 'bg-slate-400'}"></span>
+              ${u.isOnline ? 'متصل الآن' : 'غير متصل'}
             </span>
           </div>
           <div class="flex items-center gap-2 pt-1">
@@ -3052,7 +3062,9 @@
         name: state.user.name, track: state.user.track, avatar: state.user.avatar,
         verification: state.user.verification || null,
         shortCode: ensureUserShortCode(), points: state.stats?.points || 0,
-        answered: state.stats?.answered || 0
+        answered: state.stats?.answered || 0,
+        dailyPoints: state.daily?.points || 0,
+        dailyCorrect: state.daily?.challengeCorrect || 0
       };
     };
     window.renderOnlineView = renderOnlineView;
@@ -3090,7 +3102,11 @@
     const auth = getAuth(app);
     const db = getFirestore(app);
     const PRESENCE_COLLECTION = 'presence';
+    const DIRECTORY_COLLECTION = 'studentDirectory';
     const STALE_AFTER_MS = 90 * 1000;
+    const remoteDirectoryByUid = new Map();
+    const remotePresenceByUid = new Map();
+    let unsubscribeDirectory = null;
     let currentUid = null;
     let heartbeatTimer = null;
     let unsubscribePresence = null;
@@ -3216,10 +3232,36 @@
         (good ? 'bg-emerald-300/20 border border-emerald-200/30 text-emerald-700 dark:text-emerald-300' : 'bg-amber-300/20 border border-amber-200/30 text-amber-700 dark:text-amber-300');
     }
 
+    function rebuildRegisteredStudentList() {
+      const rows = [];
+      remoteDirectoryByUid.forEach((profile, uid) => {
+        if (uid === currentUid) return;
+        const live = remotePresenceByUid.get(uid);
+        const data = live || profile;
+        rows.push({
+          id: uid, uid,
+          name: data.name || profile.name || 'طالب',
+          track: data.track || profile.track || 'علمي علوم',
+          avatar: data.avatar || profile.avatar || '',
+          verification: data.verification || profile.verification || null,
+          shortCode: data.shortCode || profile.shortCode || '',
+          points: Number(profile.points ?? data.points ?? 0),
+          answered: Number(profile.answered ?? data.answered ?? 0),
+          dailyPoints: Number(profile.dailyPoints ?? 0),
+          dailyCorrect: Number(profile.dailyCorrect ?? 0),
+          isOnline: !!live,
+          status: live ? 'متصل الآن' : 'غير متصل'
+        });
+      });
+      REMOTE_ONLINE_STUDENTS.splice(0, REMOTE_ONLINE_STUDENTS.length, ...rows);
+      if (typeof window.esalRefreshPresenceUI === 'function') window.esalRefreshPresenceUI();
+    }
+
     async function publishPresence() {
       if (!currentUid || stopping) return;
       const profile = getProfile();
       if (!profile || !profile.name) return;
+      const now = Date.now();
       const payload = {
         name: String(profile.name).slice(0, 60),
         track: String(profile.track || 'علمي علوم').slice(0, 40),
@@ -3232,10 +3274,18 @@
         shortCode: String(profile.shortCode || '').slice(0, 12),
         points: Math.max(0, Math.min(10000000, Number(profile.points) || 0)),
         answered: Math.max(0, Math.min(10000000, Number(profile.answered) || 0)),
-        lastSeen: Date.now()
+        dailyPoints: Math.max(0, Math.min(10000000, Number(profile.dailyPoints) || 0)),
+        dailyCorrect: Math.max(0, Math.min(10000000, Number(profile.dailyCorrect) || 0)),
+        updatedAt: now
       };
       try {
-        await setDoc(doc(db, PRESENCE_COLLECTION, currentUid), payload, { merge: true });
+        // Directory is persistent: it is NOT deleted when the student goes offline.
+        await setDoc(doc(db, DIRECTORY_COLLECTION, currentUid), payload, { merge: true });
+        const presencePayload = { ...payload };
+        delete presencePayload.dailyPoints;
+        delete presencePayload.dailyCorrect;
+        delete presencePayload.updatedAt;
+        await setDoc(doc(db, PRESENCE_COLLECTION, currentUid), presencePayload, { merge: true });
         setConnectionLabel('متصل — المزامنة تعمل', true);
       } catch (error) {
         console.error('Presence publish failed:', error);
@@ -3266,6 +3316,7 @@
     onAuthStateChanged(auth, async user => {
       currentUid = user?.uid || null;
       if (unsubscribePresence) { unsubscribePresence(); unsubscribePresence = null; }
+      if (unsubscribeDirectory) { unsubscribeDirectory(); unsubscribeDirectory = null; }
       if (unsubscribeDirectMessages) { unsubscribeDirectMessages(); unsubscribeDirectMessages = null; }
       if (unsubscribeIncomingChallenges) { unsubscribeIncomingChallenges(); unsubscribeIncomingChallenges = null; }
       if (unsubscribeActiveChallenge) { unsubscribeActiveChallenge(); unsubscribeActiveChallenge = null; }
@@ -3274,23 +3325,31 @@
       try {
         startChallengeInbox(user.uid);
         startDirectMessages(user.uid);
-        unsubscribePresence = onSnapshot(collection(db, PRESENCE_COLLECTION), snapshot => {
-          const now = Date.now();
-          const rows = [];
+
+        // Read the persistent directory so offline accounts remain visible.
+        unsubscribeDirectory = onSnapshot(collection(db, DIRECTORY_COLLECTION), snapshot => {
+          remoteDirectoryByUid.clear();
           snapshot.forEach(item => {
             const data = item.data();
-            if (item.id === currentUid || !data.name || !Number.isFinite(data.lastSeen)) return;
-            if (now - data.lastSeen > STALE_AFTER_MS) return;
-            rows.push({
-              id: item.id, name: data.name, track: data.track || 'علمي علوم',
-              avatar: data.avatar || '', verification: data.verification || null,
-              shortCode: data.shortCode || '',
-              dailyPoints: data.points || 0, dailyCorrect: data.answered || 0,
-              status: 'متصل بيذاكر'
-            });
+            if (!data.name) return;
+            remoteDirectoryByUid.set(item.id, { id: item.id, ...data });
           });
-          REMOTE_ONLINE_STUDENTS.splice(0, REMOTE_ONLINE_STUDENTS.length, ...rows);
-          if (typeof window.esalRefreshPresenceUI === 'function') window.esalRefreshPresenceUI();
+          rebuildRegisteredStudentList();
+        }, error => {
+          console.error('Student directory listener failed:', error);
+          setConnectionLabel('تعذر تحميل دليل الطلاب — راجع قواعد studentDirectory');
+        });
+
+        unsubscribePresence = onSnapshot(collection(db, PRESENCE_COLLECTION), snapshot => {
+          const now = Date.now();
+          remotePresenceByUid.clear();
+          snapshot.forEach(item => {
+            const data = item.data();
+            if (item.id !== currentUid && data.name && Number.isFinite(data.lastSeen) && now - data.lastSeen <= STALE_AFTER_MS) {
+              remotePresenceByUid.set(item.id, data);
+            }
+          });
+          rebuildRegisteredStudentList();
         }, error => {
           console.error('Presence listener failed:', error);
           setConnectionLabel('فشل تحميل قائمة المتصلين — راجع قواعد Firestore');
