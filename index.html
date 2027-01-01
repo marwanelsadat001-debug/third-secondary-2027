@@ -2499,7 +2499,7 @@
       if (form) form.classList.remove('opacity-50', 'pointer-events-none');
       contactsBox.innerHTML = connectedStudents.map(u => `
         <button type="button" onclick="activeDMContactId='${u.id}'; renderMessages();" class="w-full flex items-center gap-2.5 p-2.5 rounded-2xl text-right transition ${activeDMContactId === u.id ? 'bg-indigo-50 dark:bg-indigo-950/50 border border-indigo-300 dark:border-indigo-700' : 'hover:bg-slate-100 dark:hover:bg-slate-800'}">
-          <img src="${u.avatar}" class="w-9 h-9 rounded-xl object-cover" />
+          <img data-student-avatar src="${escapeHtml(safeStudentAvatar(u.avatar))}" alt="صورة ${escapeHtml(u.name)}" class="w-9 h-9 rounded-xl object-cover" />
           <div class="min-w-0">
             <div class="font-bold text-sm truncate">${renderStudentName(u.name, u.id)}</div>
             <div class="text-[10px] text-emerald-600 font-bold">${escapeHtml(u.status)}</div>
@@ -2510,10 +2510,10 @@
       const contact = connectedStudents.find(u => u.id === activeDMContactId) || connectedStudents[0];
       activeDMContactId = contact.id;
       document.getElementById('dm-chat-header').innerHTML = `
-        <img src="${contact.avatar}" class="w-9 h-9 rounded-xl object-cover" />
+        <img data-student-avatar src="${escapeHtml(safeStudentAvatar(contact.avatar))}" alt="صورة ${escapeHtml(contact.name)}" class="w-9 h-9 rounded-xl object-cover" />
         <div>
-          <div class="font-extrabold text-sm">${escapeHtml(contact.name)}</div>
-          <div class="text-[10px] text-slate-500">${escapeHtml(contact.track)}</div>
+          <div class="font-extrabold text-sm">${renderStudentName(contact.name, contact.id)}</div>
+          <div class="text-[10px] text-slate-500">${escapeHtml(contact.track)} • ${renderPresenceLabel(contact.id, contact.name)}</div>
         </div>
       `;
 
@@ -2527,24 +2527,48 @@
         </div>
       `).join('') : `<div class="text-center text-xs text-slate-400 py-10">ابدأ محادثة خاصة مع ${escapeHtml(contact.name)}</div>`;
       body.scrollTop = body.scrollHeight;
+      attachAvatarFallbacks(document.getElementById('view-messages'));
+      refreshIcons();
     }
 
-    function handleSendDM(e) {
+    async function handleSendDM(e) {
       e.preventDefault();
       if (!activeDMContactId) return;
       const input = document.getElementById('dm-input');
+      const sendButton = document.querySelector('#dm-send-form button[type="submit"]');
       const text = input.value.trim();
       if (!text) return;
-      if (!state.messages[activeDMContactId]) state.messages[activeDMContactId] = [];
-      state.messages[activeDMContactId].push({
-        from: 'me',
-        text,
-        time: new Date().toLocaleTimeString('ar-EG', { hour: '2-digit', minute: '2-digit' })
-      });
-      input.value = '';
-      saveState();
-      renderMessages();
+      if (typeof window.esalSendDirectMessage !== 'function') {
+        showToast('خدمة الرسائل غير جاهزة. حدّث الصفحة وحاول مرة أخرى.', 'error');
+        return;
+      }
+      if (sendButton) sendButton.disabled = true;
+      try {
+        await window.esalSendDirectMessage(activeDMContactId, text);
+        input.value = '';
+      } catch (error) {
+        console.error('Direct message send failed:', error);
+        showToast('لم تُرسل الرسالة. تحقق من اتصال Firebase وقواعد الرسائل.', 'error');
+      } finally {
+        if (sendButton) sendButton.disabled = false;
+      }
     }
+
+    window.esalReceiveDirectMessages = function(rows, myUid) {
+      if (!state || !myUid) return;
+      const threads = {};
+      (Array.isArray(rows) ? rows : []).sort((a,b) => Number(a.createdAt || 0) - Number(b.createdAt || 0)).forEach(m => {
+        const otherUid = String(m.fromUid) === String(myUid) ? String(m.toUid) : String(m.fromUid);
+        if (!otherUid || !m.text) return;
+        if (!threads[otherUid]) threads[otherUid] = [];
+        threads[otherUid].push({
+          from: String(m.fromUid) === String(myUid) ? 'me' : 'them',
+          text: String(m.text), time: String(m.time || '')
+        });
+      });
+      state.messages = threads;
+      if (state.currentView === 'messages') renderMessages();
+    };
 
     // تحدي شخص (عرض المتصلين المتاحين + زر تحدي + غرفة انتظار + شهادة تلقائية)
     function renderChallengeLobby() {
@@ -2854,7 +2878,7 @@
       card.innerHTML = `
         <div class="flex items-center justify-between gap-3 border-b border-slate-100 dark:border-slate-800 pb-4">
           <div class="flex items-center gap-3">
-            <img src="${student.avatar}" alt="${escapeHtml(student.name)}" class="w-16 h-16 rounded-2xl object-cover border-2 border-indigo-500" />
+            <img data-student-avatar src="${escapeHtml(safeStudentAvatar(student.avatar))}" alt="صورة ${escapeHtml(student.name)}" class="w-16 h-16 rounded-2xl object-cover border-2 border-indigo-500" />
             <div>
               <h3 class="text-lg font-extrabold">${renderStudentName(student.name, student.uid || student.id)}</h3>
               <p class="text-xs text-slate-500">${escapeHtml(student.track)} • ${renderPresenceLabel(student.uid || student.id, student.name)}</p>
@@ -2890,6 +2914,7 @@
         </div>
       `;
       card.classList.remove('hidden');
+      attachAvatarFallbacks(card);
       refreshIcons();
     }
 
@@ -3049,7 +3074,7 @@
   <script type="module">
     import { initializeApp } from 'https://www.gstatic.com/firebasejs/13.5.1/firebase-app.js';
     import { getAuth, signInAnonymously, onAuthStateChanged } from 'https://www.gstatic.com/firebasejs/13.5.1/firebase-auth.js';
-    import { getFirestore, collection, doc, setDoc, deleteDoc, onSnapshot, query, where, updateDoc } from 'https://www.gstatic.com/firebasejs/13.5.1/firebase-firestore.js';
+    import { getFirestore, collection, doc, setDoc, addDoc, deleteDoc, onSnapshot, query, where, updateDoc } from 'https://www.gstatic.com/firebasejs/13.5.1/firebase-firestore.js';
 
     const firebaseConfig = {
       apiKey: 'AIzaSyCWFecqzB5YQTj1TKHld0EBdFZMAkxhvxU',
@@ -3069,6 +3094,7 @@
     let currentUid = null;
     let heartbeatTimer = null;
     let unsubscribePresence = null;
+    let unsubscribeDirectMessages = null;
     let unsubscribeIncomingChallenges = null;
     let unsubscribeActiveChallenge = null;
     let activeChallengeRef = null;
@@ -3126,6 +3152,35 @@
       }, error => {
         console.error('Challenge inbox listener failed:', error);
         setConnectionLabel('تعذر استقبال طلبات التحدي — راجع قواعد Firestore');
+      });
+    }
+
+    window.esalSendDirectMessage = async (toUid, text) => {
+      if (!currentUid) throw new Error('Firebase authentication is not ready');
+      const recipientUid = String(toUid || '');
+      const cleanText = String(text || '').trim().slice(0, 2000);
+      if (!recipientUid || recipientUid === currentUid || !cleanText) throw new Error('Invalid direct message');
+      const now = Date.now();
+      await addDoc(collection(db, 'directMessages'), {
+        fromUid: currentUid,
+        toUid: recipientUid,
+        participants: [currentUid, recipientUid],
+        text: cleanText,
+        time: new Date(now).toLocaleTimeString('ar-EG', { hour: '2-digit', minute: '2-digit' }),
+        createdAt: now
+      });
+    };
+
+    function startDirectMessages(uid) {
+      if (unsubscribeDirectMessages) unsubscribeDirectMessages();
+      const inbox = query(collection(db, 'directMessages'), where('participants', 'array-contains', uid));
+      unsubscribeDirectMessages = onSnapshot(inbox, snapshot => {
+        const rows = [];
+        snapshot.forEach(item => rows.push({ id: item.id, ...item.data() }));
+        if (typeof window.esalReceiveDirectMessages === 'function') window.esalReceiveDirectMessages(rows, uid);
+      }, error => {
+        console.error('Direct messages listener failed:', error);
+        if (typeof window.showToast === 'function') window.showToast('تعذر تحميل الرسائل الخاصة. راجع قواعد Firestore.', 'error');
       });
     }
 
@@ -3211,12 +3266,14 @@
     onAuthStateChanged(auth, async user => {
       currentUid = user?.uid || null;
       if (unsubscribePresence) { unsubscribePresence(); unsubscribePresence = null; }
+      if (unsubscribeDirectMessages) { unsubscribeDirectMessages(); unsubscribeDirectMessages = null; }
       if (unsubscribeIncomingChallenges) { unsubscribeIncomingChallenges(); unsubscribeIncomingChallenges = null; }
       if (unsubscribeActiveChallenge) { unsubscribeActiveChallenge(); unsubscribeActiveChallenge = null; }
       if (!user) return;
       stopping = false;
       try {
         startChallengeInbox(user.uid);
+        startDirectMessages(user.uid);
         unsubscribePresence = onSnapshot(collection(db, PRESENCE_COLLECTION), snapshot => {
           const now = Date.now();
           const rows = [];
