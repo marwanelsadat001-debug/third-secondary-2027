@@ -1580,7 +1580,11 @@
     function renderStudentName(name, id) {
       const isMe = (id && String(id) === String(state.user?.uid || state.user?.id || '')) ||
         (name && state.user?.name && String(name) === String(state.user.name));
-      return isMe ? renderOwnIdentity(name) : escapeHtml(name || 'طالب');
+      if (isMe) return renderOwnIdentity(name);
+      const remote = getConnectedStudents().find(u =>
+        (id && String(u.id) === String(id)) || (!id && name && String(u.name) === String(name))
+      );
+      return `<span class="inline-flex items-center gap-1.5 min-w-0"><span class="truncate">${escapeHtml(name || 'طالب')}</span>${renderVerificationBadge(remote?.verification)}</span>`;
     }
 
     function renderAvatarPresets(containerId, mode) {
@@ -3000,6 +3004,7 @@
       if (!state || !state.user) return null;
       return {
         name: state.user.name, track: state.user.track, avatar: state.user.avatar,
+        verification: state.user.verification || null,
         shortCode: ensureUserShortCode(), points: state.stats?.points || 0,
         answered: state.stats?.answered || 0
       };
@@ -3142,7 +3147,12 @@
       const payload = {
         name: String(profile.name).slice(0, 60),
         track: String(profile.track || 'علمي علوم').slice(0, 40),
-        avatar: String(profile.avatar || '').length <= 100000 ? String(profile.avatar || '') : '',
+        avatar: String(profile.avatar || '').length <= 650000 ? String(profile.avatar || '') : '',
+        verification: profile.verification && typeof profile.verification === 'object' ? {
+          code: String(profile.verification.code || '').slice(0, 32),
+          role: String(profile.verification.role || '').slice(0, 32),
+          label: String(profile.verification.label || '').slice(0, 40)
+        } : null,
         shortCode: String(profile.shortCode || '').slice(0, 12),
         points: Math.max(0, Math.min(10000000, Number(profile.points) || 0)),
         answered: Math.max(0, Math.min(10000000, Number(profile.answered) || 0)),
@@ -3195,7 +3205,8 @@
             if (now - data.lastSeen > STALE_AFTER_MS) return;
             rows.push({
               id: item.id, name: data.name, track: data.track || 'علمي علوم',
-              avatar: data.avatar || '', shortCode: data.shortCode || '',
+              avatar: data.avatar || '', verification: data.verification || null,
+              shortCode: data.shortCode || '',
               dailyPoints: data.points || 0, dailyCorrect: data.answered || 0,
               status: 'متصل بيذاكر'
             });
